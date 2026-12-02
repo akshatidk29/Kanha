@@ -8,6 +8,7 @@
 #include "syscall/syscall.h"
 #include "task/scheduler.h"
 #include "task/lock.h"
+#include "core/trace.h"
 
 extern void jumpToUserMode(uint32_t userIp, uint32_t userSp);
 
@@ -106,6 +107,7 @@ static void processEntry(void *arg) {
     struct Process *proc = (struct Process *)arg;
 
     switchAddressSpace(&proc->addressSpace);
+    LAB_TRACE("user-entry", "ip", proc->entryPoint, "sp", proc->userStackTop);
     jumpToUserMode(proc->entryPoint, proc->userStackTop);
 }
 
@@ -585,6 +587,7 @@ void processExit(int exitCode) {
 
     proc->exitCode = exitCode;
     proc->state = PROCESS_TERMINATED;
+    LAB_TRACE("process-exit", "status", exitCode, "parent", proc->parent ? proc->parent->pid : 0);
 
     struct Thread *curr = scheduledThread();
     struct Thread *t = proc->threadList;
@@ -687,6 +690,7 @@ int processWaitPid(int pid, int *status, int options) {
             }
 
             kFree(target);
+            LAB_TRACE("process-reaped", "child", childPid, "status", childExitCode);
             return childPid;
         }
 

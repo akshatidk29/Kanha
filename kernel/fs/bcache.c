@@ -1,4 +1,5 @@
 #include "fs/bcache.h"
+#include "core/trace.h"
 #include "drivers/ata.h"
 #include "task/lock.h"
 #include "lib/kprintf.h"
@@ -26,12 +27,13 @@ struct Buffer *bcacheGet(uint8_t drive, uint32_t blockNum) {
         if (buffers[i].valid && buffers[i].drive == drive && buffers[i].blockNum == blockNum) {
             buffers[i].refCount++;
             buffers[i].lastAccess = bcacheClock;
+            LAB_TRACE("cache-hit", "drive", drive, "block", blockNum);
             spinLockRelease(&bcacheLock);
             return &buffers[i];
         }
     }
 
-    // Cache miss
+    LAB_TRACE("cache-miss", "drive", drive, "block", blockNum);
     int victim = -1;
     uint32_t oldestTime = 0xFFFFFFFF;
 

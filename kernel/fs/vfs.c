@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "fs/vfs.h"
+#include "core/trace.h"
 #include "lib/string.h"
 #include "lib/kprintf.h"
 #include "task/process.h"
@@ -166,6 +167,7 @@ int vfsRead(struct VfsNode* node,  uint32_t offset, uint8_t* buffer, size_t size
     if(!node || !node->read)
         return -1;
 
+    LAB_TRACE("vfs-read", "offset", offset, "requested", size);
     return node->read(node, offset, buffer, size);
 }
 
@@ -173,6 +175,7 @@ int vfsWrite(struct VfsNode* node,  uint32_t offset, uint8_t* buffer, size_t siz
     if(!node || !node->write)
         return -1;
 
+    LAB_TRACE("vfs-write", "offset", offset, "requested", size);
     return node->write(node, offset, buffer, size);
 }
 

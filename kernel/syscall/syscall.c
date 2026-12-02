@@ -1,4 +1,5 @@
 #include "syscall/syscall.h"
+#include "core/trace.h"
 #include "drivers/serial.h"
 #include "drivers/vga.h"
 #include "drivers/stdin.h"
@@ -219,6 +220,20 @@ void syscallHandler(struct SyscallFrame *frame) {
 
     uint32_t syscallNumber = frame->eax;
 
+#ifdef KANHA_TEACHING
+    // File calls and process lifecycle are useful here. Skip console polling.
+    int traceCall = syscallNumber == SYS_FORK || syscallNumber == SYS_EXEC ||
+                    syscallNumber == SYS_WAITPID || syscallNumber == SYS_OPEN ||
+                    syscallNumber == SYS_CLOSE ||
+                    ((syscallNumber == SYS_READ || syscallNumber == SYS_WRITE) &&
+                     (int32_t)frame->ebx >= 3);
+    if (traceCall) {
+        uint32_t argument = syscallNumber == SYS_FORK || syscallNumber == SYS_EXEC
+                            ? 0 : syscallNumber == SYS_OPEN ? frame->ecx : frame->ebx;
+        LAB_TRACE("syscall-enter", "number", syscallNumber, "arg", argument);
+    }
+#endif
+
     switch (syscallNumber) {
         
         case SYS_EXIT: {
@@ -334,4 +349,9 @@ void syscallHandler(struct SyscallFrame *frame) {
             break;
         }
     }
+
+#ifdef KANHA_TEACHING
+    if (traceCall)
+        LAB_TRACE("syscall-return", "number", syscallNumber, "result", frame->eax);
+#endif
 }

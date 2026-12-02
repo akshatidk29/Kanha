@@ -4,6 +4,9 @@
 #include "mm/paging.h"
 #include "interrupts/exception.h"
 #include "mm/memLayout.h"
+#include "core/trace.h"
+#include "lib/kprintf.h"
+#include "task/process.h"
 
 #define ADDRESS_MASK 0xFFFFF000u
 
@@ -104,6 +107,15 @@ void exceptionHandlerPageFault(uint32_t faultAddress, uint32_t errorCode){
     int user    = (errorCode >> 2) & 1;
     int reserved = (errorCode >> 3) & 1;
     int instruction = (errorCode >> 4) & 1;
+
+    if (user && !reserved) {
+        struct Process *process = currentProcess();
+        if (process && process->pid != 0) {
+            LAB_TRACE("user-page-fault", "address", faultAddress, "error", errorCode);
+            kprintf("Process %d: user page fault at 0x%x (error 0x%x)\n", process->pid, faultAddress, errorCode);
+            processExit(139);
+        }
+    }
 
     vgaWrite("\nPAGE FAULT\n");
 

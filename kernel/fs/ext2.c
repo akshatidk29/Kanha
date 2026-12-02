@@ -1,4 +1,5 @@
 #include "fs/ext2.h"
+#include "core/trace.h"
 #include "fs/bcache.h"
 #include "drivers/ata.h"
 #include "lib/kprintf.h"
@@ -196,6 +197,7 @@ int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size
             }
         }
 
+        LAB_TRACE("ext2-read", "inode", inodeNum, "block", diskBlock);
         if (diskBlock == 0) {
             memset(buffer + totalRead, 0, chunk);
         } else {
@@ -243,6 +245,7 @@ int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t siz
         }
 
         uint32_t diskBlock = inode.blockPointers[fileBlock];
+        LAB_TRACE("ext2-write", "inode", inodeNum, "block", diskBlock);
         struct Buffer *b = bcacheGet(ext2Drive, diskBlock);
         if (!b)
             break;

@@ -1,4 +1,5 @@
 #include "drivers/ata.h"
+#include "core/trace.h"
 #include "hardware/io.h"
 #include "hardware/pic.h"
 #include "task/lock.h"
@@ -175,6 +176,7 @@ int ataReadSector(uint8_t drive, uint32_t lba, uint8_t *buffer) {
     }
 
     insW(ATA_PORT_DATA, buffer, 256);
+    LAB_TRACE("ata-read-done", "drive", drive, "lba", lba);
 
     spinLockRelease(&ataLock);
     return 0;
@@ -210,11 +212,13 @@ int ataWriteSector(uint8_t drive, uint32_t lba, const uint8_t *buffer) {
     outsW(ATA_PORT_DATA, buffer, 256);
 
     outB(ATA_PORT_COMMAND, ATA_CMD_CACHE_FLUSH);
-    if (ataWaitBsy() != 0) {
+    if (ataWaitBsy() != 0 ||
+        (inB(ATA_PORT_STATUS) & (ATA_SR_ERR | ATA_SR_DF))) {
         spinLockRelease(&ataLock);
         return -1;
     }
 
+    LAB_TRACE("ata-write-done", "drive", drive, "lba", lba);
     spinLockRelease(&ataLock);
     return 0;
 }

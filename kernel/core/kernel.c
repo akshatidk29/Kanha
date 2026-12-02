@@ -23,8 +23,10 @@
 #include "fs/bcache.h"
 #include "fs/ext2.h"
 #include "lib/string.h"
+#include "core/trace.h"
 
 volatile uint32_t ticks;
+static int serialAvailable;
 
 int globalCounter = 0;
 struct SpinLock lock;
@@ -34,12 +36,16 @@ extern void jumpToUserMode(uint32_t, uint32_t);
 
 void kernelPanic(char* msg){
     
+    __asm__ volatile("cli");
     if (msg)
         vgaWrite(msg);
-    
     vgaWrite("\nCPU PANIC\n");
+
+    if (serialAvailable) {
+        serialWriteString(msg);
+        serialWriteString("CPU PANIC\n");
+    }
     while(1){
-        __asm__ volatile("cli");
         __asm__ volatile("hlt");
     }
 }
@@ -51,7 +57,8 @@ void kernelMain(struct BootInfo *bootInfo){
     idtInitialize();           // Initialize IDT
     picInitialize();           // Initialize PIC
     pitInitialize(1000);       // Initialize PIT with 1KHz frequency
-    serialInitialize();
+    serialAvailable = (serialInitialize() == 0);
+    LAB_TRACE("kernel-entry", "e820-count", bootInfo->e820Count, "e820-address", bootInfo->e820Address);
     stdinInitialize();
     keyboardInitialize();
     pmmInitialize(bootInfo);
@@ -78,18 +85,25 @@ void kernelMain(struct BootInfo *bootInfo){
     // Initialize ATA, Buffer Cache, and Mount ext2 root filesystem
     ataInitialize();
     bcacheInitialize();
-    ext2Mount(ATA_DRIVE_SLAVE);
+    if (ext2Mount(ATA_DRIVE_SLAVE) != 0)
+        kernelPanic("Root filesystem mount failed\n");
+    LAB_TRACE("root-mounted", "drive", ATA_DRIVE_SLAVE, "inode", 2);
 
     // Launch Shell
-    struct VfsNode *initProc = vfsOpen("/bin/shell");
-    if (initProc) {
-        uint8_t *codeBuf = (uint8_t *)kMalloc(initProc->size);
-        if (codeBuf) {
-            vfsRead(initProc, 0, codeBuf, initProc->size);
-            processCreate(codeBuf, initProc->size);
-            kFree(codeBuf);
-        }
-    }
+    struct VfsNode *shell = vfsOpen("/bin/shell");
+    if (!shell)
+        kernelPanic("Cannot open /bin/shell\n");
+
+    uint8_t *code = kMalloc(shell->size);
+    if (!code)
+        kernelPanic("Cannot allocate memory for /bin/shell\n");
+
+    struct Process *shellProcess = NULL;
+    if (vfsRead(shell, 0, code, shell->size) == (int)shell->size)
+        shellProcess = processCreate(code, shell->size);
+    kFree(code);
+    if (!shellProcess)
+        kernelPanic("Cannot load /bin/shell\n");
 
     while (1) {
         __asm__ volatile("hlt");
