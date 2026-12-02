@@ -12,6 +12,12 @@ set(CMAKE_C_FLAGS "-m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector
 set(CMAKE_EXE_LINKER_FLAGS "-no-pie -nostdlib -Wl,-m,elf_i386 -Wl,-T,${CMAKE_SOURCE_DIR}/linker/linker.ld -Wl,--oformat=elf32-i386")
 
 set(BUILD_DIR ${CMAKE_BINARY_DIR})
+option(KANHA_TEACHING "Build Kanha's QEMU teaching tools and kernel trace" OFF)
+
+set(USER_BIN_DIR "${BUILD_DIR}/bin")
+if(KANHA_TEACHING)
+    set(USER_BIN_DIR "${BUILD_DIR}/lab-bin")
+endif()
 
 # Compile common user runtime libraries 
 add_custom_command(
@@ -51,15 +57,15 @@ set(USER_COMMON_OBJS
 
 macro(build_user_program name)
     add_custom_command(
-        OUTPUT ${BUILD_DIR}/bin/${name}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${BUILD_DIR}/bin
+        OUTPUT ${USER_BIN_DIR}/${name}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${USER_BIN_DIR}
         COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/bin/${name}.c -o ${BUILD_DIR}/${name}.o
         COMMAND ld -m elf_i386 -T ${CMAKE_SOURCE_DIR}/user/lib/user.ld -no-pie ${USER_COMMON_OBJS} ${BUILD_DIR}/${name}.o -o ${BUILD_DIR}/${name}.elf
-        COMMAND objcopy -O binary ${BUILD_DIR}/${name}.elf ${BUILD_DIR}/bin/${name}
+        COMMAND objcopy -O binary ${BUILD_DIR}/${name}.elf ${USER_BIN_DIR}/${name}
         DEPENDS ${CMAKE_SOURCE_DIR}/user/bin/${name}.c ${USER_COMMON_OBJS} ${CMAKE_SOURCE_DIR}/user/lib/user.ld
         COMMENT "Building user program ${name}"
     )
-    list(APPEND USER_PROGRAMS ${BUILD_DIR}/bin/${name})
+    list(APPEND USER_PROGRAMS ${USER_BIN_DIR}/${name})
 endmacro()
 
 # User programs compilation
@@ -71,14 +77,37 @@ build_user_program(touch)
 build_user_program(clear)
 build_user_program(mkdir)
 build_user_program(writefile)
+if(KANHA_TEACHING)
+    build_user_program(fault)
+endif()
 
-set(DISK_IMAGE ${CMAKE_SOURCE_DIR}/disk.img)
-
-add_custom_target(populateDisk ALL
-    COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/populateDisk.py ${DISK_IMAGE} ${BUILD_DIR}/bin
-    DEPENDS ${USER_PROGRAMS}
-    COMMENT "Installing user binaries into disk.img (/bin)"
-)
+if(KANHA_TEACHING)
+    set(LAB_SEED "${BUILD_DIR}/lab-seed.img")
+    set(DISK_IMAGE "${BUILD_DIR}/lab-root.img")
+    add_custom_command(
+        OUTPUT "${LAB_SEED}"
+        COMMAND ${CMAKE_COMMAND} -E rm -f "${LAB_SEED}.tmp"
+        COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/populateDisk.py"
+                        "${LAB_SEED}.tmp" "${USER_BIN_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E rename "${LAB_SEED}.tmp" "${LAB_SEED}"
+        DEPENDS ${USER_PROGRAMS} "${CMAKE_SOURCE_DIR}/tools/populateDisk.py"
+        COMMENT "Building the teaching disk template"
+        VERBATIM
+    )
+    add_custom_target(populateDisk ALL
+        COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/lab.py" init
+        DEPENDS "${LAB_SEED}"
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        VERBATIM
+    )
+else()
+    set(DISK_IMAGE "${CMAKE_SOURCE_DIR}/disk.img")
+    add_custom_target(populateDisk ALL
+        COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/populateDisk.py ${DISK_IMAGE} ${BUILD_DIR}/bin
+        DEPENDS ${USER_PROGRAMS}
+        COMMENT "Installing user binaries into disk.img (/bin)"
+    )
+endif()
 
 add_executable(kernel.elf
     kernel/arch/x86/boot/start.asm
@@ -115,6 +144,11 @@ add_executable(kernel.elf
     kernel/fs/ext2.c
 )
 
+if(KANHA_TEACHING)
+    target_sources(kernel.elf PRIVATE kernel/core/trace.c)
+    target_compile_definitions(kernel.elf PRIVATE KANHA_TEACHING)
+endif()
+
 target_include_directories(kernel.elf 
     PRIVATE
     kernel
@@ -150,7 +184,37 @@ add_custom_target(kanha.img ALL
     COMMENT "Building Kanha"
 )
 
-# Run 
+if(KANHA_TEACHING)
+    add_custom_target(lab-run
+        COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/lab.py" run
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(lab-debug
+        COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/lab.py" debug
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(lab-reset
+        COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/lab.py" reset
+        DEPENDS populateDisk
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        VERBATIM
+    )
+    add_custom_target(lab-check
+        COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/lab.py" check
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+endif()
+
+# Run
 add_custom_target(run
     COMMAND qemu-system-i386 -m 512M -drive file=${BUILD_DIR}/kanha.img,format=raw,index=0,media=disk -drive file=${DISK_IMAGE},format=raw,index=1,media=disk -global i8042.kbd-throttle=on -no-reboot -serial stdio
     DEPENDS kanha.img

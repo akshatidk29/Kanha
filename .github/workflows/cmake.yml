@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Dependencies
-        run: sudo apt-get update && sudo apt-get install -y nasm gcc-multilib binutils cmake
+        run: sudo apt-get update && sudo apt-get install -y nasm gcc-multilib binutils cmake e2fsprogs qemu-system-x86 gdb
 
       - name: Configure CMake
         run: >
@@ -33,3 +33,9 @@ jobs:
           --build build
           --config ${{ env.BUILD_TYPE }}
           --parallel
+
+      - name: Configure the teaching build
+        run: cmake -S . -B build/labs -DKANHA_TEACHING=ON
+
+      - name: Check the boot-to-disk labs
+        run: cmake --build build/labs --parallel --target lab-check
