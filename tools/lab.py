@@ -7,6 +7,7 @@ import re
 import selectors
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -126,6 +127,13 @@ def run_commands(root, logs, name, commands, socket=None):
                         f"{name}: {command!r} did not produce {expected_line!r}; "
                         f"see {console_path}"
                     )
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            for path in (console_path, trace, Path(errors.name)):
+                if path.exists():
+                    lines = path.read_text(errors="replace").splitlines()
+                    print(f"Last lines of {path}:", file=sys.stderr)
+                    print("\n".join(lines[-15:]), file=sys.stderr)
+            raise
         finally:
             if guest.poll() is None:
                 guest.terminate()
@@ -157,7 +165,9 @@ def check_trace(path):
     parent = shell["pid"]
 
     # The first command creates the file. Tie the ext2 data block to both ATA sectors.
-    index, fork = find("syscall-return", index, pid=parent, number=8)
+    # The child can run any time after the parent enters fork.
+    index, _ = find("syscall-enter", index, pid=parent, number=8)
+    fork_return, fork = find("syscall-return", index, pid=parent, number=8)
     writer = fork["result"]
     index, _ = find("syscall-return", index, pid=writer, number=9, result=0)
     index, _ = find("vfs-write", index, pid=writer, offset=0)
@@ -166,13 +176,14 @@ def check_trace(path):
     index, _ = find("ata-write-done", index, pid=writer, drive=1, lba=block * 2)
     index, _ = find("ata-write-done", index, pid=writer, drive=1, lba=block * 2 + 1)
     index, _ = find("process-exit", index, pid=writer, status=0)
-    index, _ = find("process-reaped", index, pid=parent, child=writer, status=0)
+    index, _ = find("process-reaped", max(index, fork_return), pid=parent, child=writer, status=0)
 
-    index, fork = find("syscall-return", index, pid=parent, number=8)
+    index, _ = find("syscall-enter", index, pid=parent, number=8)
+    fork_return, fork = find("syscall-return", index, pid=parent, number=8)
     reader = fork["result"]
     index, _ = find("ext2-read", index, pid=reader, block=block)
     index, _ = find("cache-hit", index, pid=reader, block=block)
-    index, _ = find("process-reaped", index, pid=parent, child=reader, status=0)
+    index, _ = find("process-reaped", max(index, fork_return), pid=parent, child=reader, status=0)
     index, fault = find("user-page-fault", index, address=0, error=4)
     find("process-reaped", index, pid=parent, child=fault["pid"], status=139)
 

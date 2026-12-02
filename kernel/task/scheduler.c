@@ -85,9 +85,13 @@ static struct Thread *readyThreadsPop(void) {
 
 void yield(void) {
 
+    // A PIT interrupt must not enter the scheduler halfway through a switch.
+    uint32_t flags = disableInterrupts();
     struct Thread *next = readyThreadsPop();
-    if (!next) 
+    if (!next) {
+        restoreInterrupts(flags);
         return;
+    }
 
     struct Thread *prev = currentThread;
     if (prev->state == THREAD_RUNNING) {
@@ -109,6 +113,7 @@ void yield(void) {
     }
      
     switchContext(&prev->stackPointer, next->stackPointer);
+    restoreInterrupts(flags);
 }
 
 

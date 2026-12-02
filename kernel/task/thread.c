@@ -1,5 +1,6 @@
 #include "mm/heap.h"
 #include "task/thread.h"
+#include "task/lock.h"
 #include "lib/kprintf.h"
 #include "task/scheduler.h"
 #include "task/process.h"
@@ -74,7 +75,8 @@ struct Thread *threadCreate(void (*func)(void *), void *arg) {
 }
 
 void threadExit(void) {
-    
+    disableInterrupts();
+
     struct Thread* currentThread = scheduledThread();
     currentThread->state = THREAD_TERMINATED;
 
@@ -87,10 +89,9 @@ void threadExit(void) {
         }
     }
 
-    __asm__ volatile("sti");
     while (1) {
         yield();
-        __asm__ volatile("hlt");
+        __asm__ volatile("sti; hlt; cli" ::: "memory");
     }
 }
 

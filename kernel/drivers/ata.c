@@ -2,6 +2,7 @@
 #include "core/trace.h"
 #include "hardware/io.h"
 #include "hardware/pic.h"
+#include "hardware/timer.h"
 #include "task/lock.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -32,6 +33,9 @@
 #define ATA_CMD_CACHE_FLUSH 0xE7
 #define ATA_CMD_IDENTIFY    0xEC
 
+// ATA runs in task context after the 1 kHz PIT is enabled.
+#define ATA_TIMEOUT_TICKS   1000u
+
 static struct AtaDevice devices[2];
 static struct SpinLock ataLock;
 
@@ -43,22 +47,24 @@ static void ataDelay(void) {
 }
 
 static int ataWaitBsy(void) {
-    uint32_t timeout = 100000;
-    while ((inB(ATA_PORT_STATUS) & ATA_SR_BSY) && --timeout) {
+    uint32_t start = ticks;
+    while (inB(ATA_PORT_STATUS) & ATA_SR_BSY) {
+        if (ticks - start >= ATA_TIMEOUT_TICKS)
+            return -1;
     }
-    return (timeout > 0) ? 0 : -1;
+    return 0;
 }
 
-static int ataWaitDrq(void) {
-    uint32_t timeout = 100000;
-    while (--timeout) {
+static int ataWaitDrq(int wanted) {
+    uint32_t start = ticks;
+    while (ticks - start < ATA_TIMEOUT_TICKS) {
         uint8_t status = inB(ATA_PORT_STATUS);
-        if (status & (ATA_SR_ERR | ATA_SR_DF)) {
+        if (status & ATA_SR_BSY)
+            continue;
+        if (status & (ATA_SR_ERR | ATA_SR_DF))
             return -1;
-        }
-        if (status & ATA_SR_DRQ) {
+        if ((status & ATA_SR_DRQ) == wanted)
             return 0;
-        }
     }
     return -1;
 }
@@ -101,7 +107,7 @@ static int ataProbe(uint8_t drive) {
         return -1;
     }
 
-    if (ataWaitDrq() != 0) {
+    if (ataWaitDrq(ATA_SR_DRQ) != 0) {
         return -1;
     }
 
@@ -169,8 +175,9 @@ int ataReadSector(uint8_t drive, uint32_t lba, uint8_t *buffer) {
     outB(ATA_PORT_LBA_MID, (uint8_t)((lba >> 8) & 0xFF));
     outB(ATA_PORT_LBA_HIGH, (uint8_t)((lba >> 16) & 0xFF));
     outB(ATA_PORT_COMMAND, ATA_CMD_READ_PIO);
+    ataDelay();
 
-    if (ataWaitBsy() != 0 || ataWaitDrq() != 0) {
+    if (ataWaitBsy() != 0 || ataWaitDrq(ATA_SR_DRQ) != 0) {
         spinLockRelease(&ataLock);
         return -1;
     }
@@ -203,17 +210,25 @@ int ataWriteSector(uint8_t drive, uint32_t lba, const uint8_t *buffer) {
     outB(ATA_PORT_LBA_MID, (uint8_t)((lba >> 8) & 0xFF));
     outB(ATA_PORT_LBA_HIGH, (uint8_t)((lba >> 16) & 0xFF));
     outB(ATA_PORT_COMMAND, ATA_CMD_WRITE_PIO);
+    ataDelay();
 
-    if (ataWaitBsy() != 0 || ataWaitDrq() != 0) {
+    if (ataWaitBsy() != 0 || ataWaitDrq(ATA_SR_DRQ) != 0) {
         spinLockRelease(&ataLock);
         return -1;
     }
 
     outsW(ATA_PORT_DATA, buffer, 256);
 
+    // The data phase must finish before the next command can be issued.
+    ataDelay();
+    if (ataWaitDrq(0) != 0) {
+        spinLockRelease(&ataLock);
+        return -1;
+    }
+
     outB(ATA_PORT_COMMAND, ATA_CMD_CACHE_FLUSH);
-    if (ataWaitBsy() != 0 ||
-        (inB(ATA_PORT_STATUS) & (ATA_SR_ERR | ATA_SR_DF))) {
+    ataDelay();
+    if (ataWaitDrq(0) != 0) {
         spinLockRelease(&ataLock);
         return -1;
     }

@@ -579,6 +579,7 @@ int processKill(int pid, int exitCode) {
 }
 
 void processExit(int exitCode) {
+    disableInterrupts();
     struct Process *proc = currentProcess();
     if (!proc || proc->state == PROCESS_TERMINATED) {
         threadExit();
