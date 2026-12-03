@@ -1,33 +1,60 @@
-# Lab 3 · Persistent storage
+# Lab 3 · Process address spaces and page faults
 
-Follow the data block of a new file from the write syscall to the ATA driver. Compare an immediate read, a read after restarting the guest with the same disk, and a read after replacing the writable disk with a fresh copy.
+Lab 1 followed the kernel's bootstrap mappings. Lab 2 followed a child through `fork` and `exec`. In this lab, use that same process handoff to examine what Kanha keeps private and what it maps into every process.
 
-**Predict.** Which parts of this experiment depend on RAM, and which depend on the root disk image? Which disk contains the kernel? Which contains the new file?
+**Predict.** When a child returns from `fork`, which addresses can have the same virtual value in both processes? Which physical frames should differ? Why can both processes still enter the same kernel code?
 
-## Track one data block
+## Part A · Walk the parent and child page tables
 
-Start from a fresh lab image. Stop QEMU, run `lab-reset`, then launch `lab-run`. Then create the file and read it twice at the guest prompt.
+Start `lab-debug` in one terminal and connect GDB from `build/labs` in a second terminal, as in [Lab 1](<Lab 01.md>). At the GDB prompt, load two hardware breakpoints and continue.
 
-```text
-writefile /persist survives-reboot
-cat /persist
-cat /persist
+```gdb
+thbreak *(unsigned int)&processFork
+thbreak *(unsigned int)&forkReturn
+continue
 ```
 
-In a host terminal, copy the trace before restarting QEMU.
+When the shell appears in the first terminal, run `help`. At `processFork`, the parent is still running in the kernel. Define this GDB command and run it against the user stack page.
+
+```gdb
+define walk_user_page
+  set $va = (unsigned int)$arg0
+  set $root = ((unsigned int)$cr3 & 0xfffff000)
+  set $directory = (unsigned int *)(0xc0000000 + $root)
+  set $pde = $directory[$va >> 22]
+  if ($pde & 1) && !($pde & 0x80)
+    set $table = (unsigned int *)(0xc0000000 + ($pde & 0xfffff000))
+    set $pte = $table[($va >> 12) & 0x3ff]
+    printf "cr3=%#x va=%#x pde=%#x pte=%#x", $root, $va, $pde, $pte
+    if $pte & 1
+      printf " pa=%#x", ($pte & 0xfffff000) | ($va & 0xfff)
+    end
+    printf "\n"
+  else
+    printf "Expected a present PDE pointing to a 4 KiB page table, got %#x\n", $pde
+  end
+end
+walk_user_page 0x00800000
+p/x $directory[768]
+continue
+```
+
+At `forkReturn`, the scheduler has selected the child and loaded its CR3. Run `walk_user_page 0x00800000` and `p/x $directory[768]` again. Save both results. Compare the physical page-directory addresses, the stack translations, and the frame address in the higher-half entry. Mask the low flag bits before comparing frame addresses. Then run `detach` and `quit` so the guest can finish the command.
+
+The walk uses the higher-half direct map to read the page tables. Lab 1's bootstrap used 4 MiB pages. Here the user addresses use a page directory, a page table, and a 4 KiB page offset. See [the paging implementation](../../kernel/mm/paging.c), [address-space creation](../../kernel/mm/addressSpace.c), and [the fork implementation](../../kernel/task/process.c).
+
+## Part B · Explain a page fault
+
+At the guest prompt, run `fault` followed by `pwd`. In a host terminal, inspect the relevant events.
 
 ```sh
-cp build/labs/lab-trace.log build/labs/before-reboot.trace
+awk '$2 ~ /^(user-page-fault|process-exit|process-reaped)$/' build/labs/lab-trace.log
 ```
 
-Find the writer's `ext2-write` event. Record its PID, inode, and data block. For the same PID, find `ata-write-done` events with LBAs `2 × block` and `2 × block + 1`. This ext2 image uses 1,024-byte filesystem blocks, and ATA sectors are 512 bytes. The command also writes filesystem metadata. Use the `ext2-write` data block and PID to identify the sector events for the file's content.
+Use the address and error code to decide whether the page was present, whether the operation was a read or a write, and which privilege level initiated it. Follow that PID through exit and reap, then use the console output to show that the shell continued. Read [the fault example](../../user/bin/fault.c) and [the page-fault handler](../../kernel/arch/x86/interrupts/exception.c).
 
-Find that same block in each reader's `ext2-read` event. Look for `cache-hit` or `cache-miss` records for that PID and block. On a hit, the cache supplies that block without issuing an ATA read for it. There may be separate I/O for the program binary or filesystem metadata.
+**Stretch.** Repeat the walk in a new session for `0x00400000` (the program entry page). At which point would `exec` change the contents of the child's user code pages? Check [the exec implementation](../../kernel/task/process.c) before deciding whether it replaces the page directory as part of that operation.
 
-Quit QEMU with **Ctrl+A**, then **X**. Boot again with `lab-run` and use `cat /persist`. It should print `survives-reboot`. Save this trace if you want to compare it. Stop QEMU, run `lab-reset`, boot again, and repeat `cat /persist`. The shell still boots and the file is absent. This demonstrates persistence across a normal QEMU restart with the same disk image.
+**Submit** one parent/child comparison, a decoded fault error, and an explanation of how the high kernel mapping remains available while processes have separate user mappings.
 
-Read [the VFS dispatch](../../kernel/fs/vfs.c), [ext2 file I/O](../../kernel/fs/ext2.c), [the block cache](../../kernel/fs/bcache.c), and [the ATA driver](../../kernel/drivers/ata.c) alongside your trace.
-
-## Change and Explain
-
-Add a cumulative cache-hit counter to `bcache.c`. Initialize it in `bcacheInitialize` and increment it in the hit path while the existing cache lock is held. Emit a new `cache-hit-total` trace event containing the block and the counter value. Rebuild, reset the disk, and repeat the write and two immediate reads. Use the PID and data block to identify hits attributable to each `cat`. Explain why the difference between two global counter values can include hits for other blocks.
+[Previous lab](<Lab 02.md>) · [Lab index](README.md) · [Next lab](<Lab 04.md>)
