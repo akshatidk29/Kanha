@@ -85,7 +85,7 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 
 ## Teaching Labs
 
-The [labs](docs/labs/README.md) cover BIOS boot, paging, processes, system calls, and ext2 persistence in QEMU. They include an optional teaching build, a GDB walkthrough, and an [instructor guide](docs/labs/Instructor Guide.md).
+The [five teaching labs](docs/labs/README.md) follow Kanha in QEMU from BIOS boot through processes, virtual memory, timer-driven scheduling, and ext2 persistence. They include an optional teaching build, GDB and trace exercises, and an [instructor guide](<docs/labs/Instructor Guide.md>).
 
 ## Building and Running
 

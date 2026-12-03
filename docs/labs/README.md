@@ -1,12 +1,14 @@
 # From boot sector to persistent file
 
-Kanha is a small 32-bit x86 teaching kernel. These three labs follow one QEMU guest from its BIOS boot sector through the launch of a user program and the storage of a file. You should be able to read C and be familiar with registers, virtual addresses, and basic command-line tools. The labs introduce the x86 details as needed.
+Kanha is a small 32-bit x86 teaching kernel. These five labs follow one QEMU guest from its BIOS boot sector through the launch of a user program and the storage of a file. You should be able to read C and be familiar with registers, virtual addresses, and basic command-line tools. The labs introduce the x86 details as needed.
 
-1. [Boot and paging](Lab 01.md) follows changes to execution mode and the address space.
-2. [Processes and system calls](Lab 02.md) follows the shell and a child running `cat`.
-3. [Persistent storage](Lab 03.md) follows a file write through ext2 and reads it after reboot.
+1. [Boot and paging](<Lab 01.md>) follows the BIOS handoff, protected mode, and the higher-half mapping.
+2. [Processes and system calls](<Lab 02.md>) follows the shell and a child running `cat`.
+3. [Process address spaces and page faults](<Lab 03.md>) compares the parent's and child's page tables and explains a user-mode fault.
+4. [Timer interrupts and scheduling](<Lab 04.md>) compares voluntary yielding with timer-driven preemption.
+5. [Persistent storage](<Lab 05.md>) follows an ext2 write, checks the disk image, and reads the file after reboot.
 
-The [instructor guide](Instructor Guide.md) has preparation steps, expected observations.
+Start with Part A in each lab. Later parts use the same topics for code changes or investigations. The [instructor guide](<Instructor Guide.md>) has preparation steps, expected observations, and a scoring rubric.
 
 ## Setup
 
@@ -23,7 +25,7 @@ cmake -S . -B build/labs -DKANHA_TEACHING=ON
 cmake --build build/labs --parallel --target lab-check
 ```
 
-The check starts a paused QEMU guest, verifies the four GDB boot checkpoints, writes and reads a file, checks a deliberate user-mode page fault, and boots with the same and a fresh ext2 image. Look in `build/labs/lab-check/` for `boot.gdb.log`, the raw console transcripts, the kernel traces, and QEMU diagnostics. Each check uses its own temporary writable image.
+The check starts a paused QEMU guest, verifies the four GDB boot checkpoints, writes and reads a file, checks a deliberate user-mode page fault, and boots with the same and a fresh ext2 image. Look in `build/labs/lab-check/` for `boot.gdb.log`, the raw console transcripts, the kernel traces, and QEMU diagnostics. Each check uses its own temporary writable image. The automated check verifies the shared setup. Use the lab submissions and rubric to check student reasoning.
 
 ## Run the lab guest
 
@@ -54,4 +56,10 @@ The trace is written to QEMU's debug console, separate from the interactive seri
 tail -n 30 build/labs/lab-trace.log
 ```
 
-If QEMU is paused with no shell prompt, check whether you launched `lab-debug`. Connect GDB and continue the guest as described in [lab 1](Lab 01.md). If you cannot see build or startup failures, inspect the corresponding `.qemu` and `.console` files in the automated check output.
+If QEMU is paused with no shell prompt, check whether you launched `lab-debug`. Connect GDB and continue the guest as described in [Lab 1](<Lab 01.md>). If you cannot see build or startup failures, inspect the corresponding `.qemu` and `.console` files in the automated check output.
+
+## Further reading
+
+- [Intel Software Developer’s Manual, Volume 3A](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) for protected mode, paging, and interrupts.
+- [MIT Operating System Engineering course schedule and xv6 book](https://pdos.csail.mit.edu/6.S081/2026/schedule.html) for a comparable teaching kernel and readings on processes, virtual memory, and scheduling. Its current xv6 materials use RISC-V.
+- [Linux kernel ext2 documentation](https://www.kernel.org/doc/html/latest/filesystems/ext2.html) for inode layout, directory entries, and block pointers.

@@ -1,28 +1,34 @@
 # Instructor guide
 
-The module is intended for an operating systems course with prior exposure to C and basic computer architecture. Students use one guest for three connected exercises and explain how control or data passes between layers.
+The module is intended for an operating systems course with prior exposure to C and basic computer architecture. Students use one guest for five connected labs and explain how control or data passes between layers.
 
 ## Preparation
 
 1. Distribute a common repository snapshot and the [student setup page](README.md). Use separate working copies or build directories. Each student should be able to run `lab-check` before the first session.
 2. Run `lab-check` on the same host environment students will use. Keep a copy of `boot.gdb.log`, `first-boot.trace`, `same-disk.trace`, and `fresh-disk.trace` as an instructor reference. The scripts check guest behavior and trace order. The student explanations still need review.
-3. Start each lab from the common snapshot for comparable logs, or have students retain their previous changes and note what they changed. Ask students to save the writable image or traces before using `lab-reset`.
+3. Start each lab from the common snapshot for comparable logs, or have students retain their previous changes and note what they changed. The guided parts fit a first pass through the sequence. Assign the later investigations when students have time to modify and rerun the guest. Ask students to save the writable image or traces before using `lab-reset`.
 
 The local reference run used GCC 11.4, NASM 2.15, QEMU 6.2, and GDB 12.1. GDB uses a Unix socket in the lab directory for interactive runs. A sandbox that blocks local socket binding will prevent `lab-debug` and the boot check from starting.
 
 ## Expected observations and rubric
 
-| Lab | Expected observations |
-| --- | --- |
-| [Boot and paging](Lab 01.md) | CR0.PE changes before the kernel bootstrap. CR0.PG is set before the higher-half entry. Both initial aliases are visible before the low one is removed. `kernelMain` receives a virtual pointer and CR3 contains a physical address. The added trace records the later page directory and the 512 MiB direct-map size. |
-| [Processes and system calls](Lab 02.md) | The shell receives the child's PID. The child sees zero through `forkReturn`. The child keeps its PID when exec succeeds. After the child exits, the shell reaps it. For the 10-byte file, the original buffer gives `10, 0` from read. The 8-byte buffer gives `7, 3, 0`. |
-| [Persistent storage](Lab 03.md) | The selected ext2 data block maps to two adjacent ATA sectors. A cache hit serves that block without ATA reads for it. The file is present after reusing the modified image and absent after resetting to the template. The counter includes hits for both data and metadata blocks. |
+Score each lab out of four. Give one point each for a reasoned prediction, relevant evidence, a causal explanation, and an application to the follow-up task. A student can revise an incorrect prediction in light of the evidence. Use the evidence below to anchor feedback.
 
-Accept run-specific values for PIDs, E820 entries, inode and block numbers, and registers whose values depend on the build. Sequence numbers establish order within a single boot. Exact interleaving can vary. The scripted checkpoints use x86 architectural bits and Kanha's fixed boot addresses for their checks.
+| Lab | Expected evidence | What the explanation should connect |
+| --- | --- | --- |
+| [1 · Boot and paging](<Lab 01.md>) | Four checkpoints, one decoded E820 entry, the address calculation, and the `paging-ready` event. | Protected mode and paging are enabled at different points. At the higher-half jump both aliases exist. By `kernelMain` the low alias is gone, and the virtual boot-information pointer still reaches physical `0x7400`. The later trace records the permanent page directory and 512 MiB direct map. |
+| [2 · Processes and system calls](<Lab 02.md>) | Parent and child PIDs, two legal event orders, and read results for both buffer sizes. | The child can run before the parent returns from `fork`. A successful reap still follows exit. With the 10-byte fixture, the original buffer gives `10, 0`. The smaller buffer gives `7, 3, 0`. The output is the same. |
+| [3 · Process address spaces and page faults](<Lab 03.md>) | Two CR3 values, two page walks for `0x00800000`, the shared higher-half entry, and a fault/exit/reap sequence. | The same user stack address translates to different frames in parent and child. Both page directories contain the kernel mapping. Error `4` describes a user-mode read of a non-present page at address zero. The affected child is reaped with status 139 and the shell continues. |
+| [4 · Timer interrupts and scheduling](<Lab 04.md>) | Output from both workload variants and a trace linking a periodic decision to a non-idle switch. | A runnable task may give up the CPU voluntarily or be preempted. The periodic decision runs at ticks divisible by the configured quantum. It may find no successor or hand off to idle, so the two event streams need not have equal counts. The shorter quantum changes the spacing between opportunities. |
+| [5 · Persistent storage](<Lab 05.md>) | Trace and `debugfs` agree on inode and data block. The same root image retains the file and a fresh image lacks it. | Directory entries connect names to inodes. The selected 1 KiB data block maps to two adjacent 512-byte sectors. A warm read can use the cache, and a global cache count includes data and metadata activity. |
+
+Accept run-specific PIDs, TIDs, E820 entries, inode and block numbers, and addresses. The processor can set accessed or dirty flags during a page walk, so compare frame fields separately from flags. Sequence numbers establish the order of recorded events within one boot. The automated check verifies the baseline guest. Assess the student experiments using their own submissions.
 
 ## Discussion
 
 Ask students to explain what would happen if they copied only `kanha.img` to a new QEMU working directory, then added a fresh copy of the ext2 template. A strong answer distinguishes the kernel boot, the shell binary supplied by the root image, and files written to the old root image. To assess transfer, have them back up the writable image, reset it, and then restore it with QEMU stopped. Ask them to predict all three outcomes before running the guest.
+
+For a short transfer exercise, hand out a trace from a different command and ask students to explain where its address space is selected, which events depend on scheduling, and how they would verify the file outcome from the ext2 image. In Lab 4, if the CPU loop finishes before a useful timer-driven handoff, increase the same work bound in both variants. Compare event order and guest ticks across runs.
 
 ## Limits of this module
 
