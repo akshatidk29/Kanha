@@ -212,6 +212,13 @@ if(KANHA_TEACHING)
         USES_TERMINAL
         VERBATIM
     )
+    add_custom_target(lab-exercise
+        COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_exercise.py" "${CMAKE_SOURCE_DIR}"
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
 endif()
 
 # Run

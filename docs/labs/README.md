@@ -10,6 +10,8 @@ Kanha is a small 32-bit x86 teaching kernel. These five labs follow one QEMU gue
 
 Start with Part A in each lab. Later parts use the same topics for code changes or investigations. The [instructor guide](<Instructor Guide.md>) has preparation steps, expected observations, and a scoring rubric.
 
+After the five labs, try the [disappearing file exercise](Exercise.md). The `lab-exercise` target generates QEMU recordings and disk images for the exercise. 
+
 ## Setup
 
 Use a Linux host with an x86-capable GCC and binutils, 32-bit build support, NASM, CMake ≥ 3.20, Python ≥ 3.10, e2fsprogs, QEMU for i386, and GDB. On Debian or Ubuntu, install the lab dependencies.

@@ -30,6 +30,12 @@ Ask students to explain what would happen if they copied only `kanha.img` to a n
 
 For a short transfer exercise, hand out a trace from a different command and ask students to explain where its address space is selected, which events depend on scheduling, and how they would verify the file outcome from the ext2 image. In Lab 4, if the CPU loop finishes before a useful timer-driven handoff, increase the same work bound in both variants. Compare event order and guest ticks across runs.
 
+## Exercise
+
+The [disappearing file exercise](Exercise.md) follows the five labs. Generate the evidence with `lab-exercise` and share the recording directory. The case boots are real QEMU runs. Their disk states were prepared between boots. One case uses a fresh copy of the factory disk. The other uses a copy of the saved disk with the `/note` directory entry removed using `debugfs unlink`, leaving the inode and bytes in place. This reproduces a metadata symptom from the original incident. The current ATA driver runs throughout the capture.
+
+**Answer key.** Case A's image matches the factory hash, while Case B retains the original bytes by inode number even though path lookup fails. The baseline control can open the file after a restart. Accept explanations that identify the differing root-disk state and separate observed evidence from an inference about how a write could fail. A missing directory entry alone cannot establish an ATA failure.
+
 ## Limits of this module
 
 The labs use BIOS and QEMU's 32-bit x86 environment. Use the trace to establish the order of selected calls and disk activity. The generated ext2 image uses 1 KiB blocks, and the current write implementation only handles the 12 direct data blocks. Use small files. The `fault` example covers an ordinary user-mode page fault.
