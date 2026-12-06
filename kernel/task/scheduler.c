@@ -1,5 +1,7 @@
 #include <stddef.h>
 
+#include "core/trace.h"
+#include "hardware/timer.h"
 #include "hardware/tss.h"
 #include "task/lock.h"
 #include "task/thread.h"
@@ -147,6 +149,7 @@ void schedulerTimer(void){
             current = current->schedNext;
             if (wakeUpThread->state != THREAD_TERMINATED) {
                 readyThreadsPush(wakeUpThread);
+                LAB_TRACE("thread-wake", "tid", wakeUpThread->tid, "tick", ticks);
             }
         } else {
             previous = current;

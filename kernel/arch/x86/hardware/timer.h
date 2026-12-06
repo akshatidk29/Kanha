@@ -13,5 +13,7 @@ extern volatile uint32_t ticks;
 
 void pitInitialize(uint32_t freq);
 void irqHandlerTimer(void);
+uint64_t pitTicks(void);
+uint32_t pitTickFrequency(void);
 
 #endif

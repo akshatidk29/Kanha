@@ -1,3 +1,5 @@
+#include "core/trace.h"
+#include "hardware/timer.h"
 #include "mm/heap.h"
 #include "task/thread.h"
 #include "task/lock.h"
@@ -98,9 +100,13 @@ void threadExit(void) {
 void threadSleep(uint32_t tms){
 
     if(tms != 0){
+        uint32_t flags = disableInterrupts();
         struct Thread* currentThread = scheduledThread();
         currentThread->state = THREAD_SLEEPING;
         currentThread->sleepTime = tms;
+        LAB_TRACE("thread-sleep", "tid", currentThread->tid, "tick", ticks);
         yield();
+        LAB_TRACE("thread-resume", "tid", currentThread->tid, "tick", ticks);
+        restoreInterrupts(flags);
     }
 }

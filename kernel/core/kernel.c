@@ -25,7 +25,6 @@
 #include "lib/string.h"
 #include "core/trace.h"
 
-volatile uint32_t ticks;
 static int serialAvailable;
 
 int globalCounter = 0;
@@ -51,8 +50,6 @@ void kernelPanic(char* msg){
 }
 
 void kernelMain(struct BootInfo *bootInfo){
-    ticks = 0;
-
     vgaInitialize();           // Initialize VGA
     idtInitialize();           // Initialize IDT
     picInitialize();           // Initialize PIC

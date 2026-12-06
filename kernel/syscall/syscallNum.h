@@ -16,4 +16,5 @@
 #define SYS_MKDIR   13
 #define SYS_GETCWD  14
 #define SYS_CHDIR   15
+#define SYS_TIMER_TICKS 16
 #endif 

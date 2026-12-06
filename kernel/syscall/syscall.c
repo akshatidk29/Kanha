@@ -3,6 +3,7 @@
 #include "drivers/serial.h"
 #include "drivers/vga.h"
 #include "drivers/stdin.h"
+#include "hardware/timer.h"
 #include "lib/kprintf.h"
 #include "task/thread.h"
 #include "task/process.h"
@@ -340,6 +341,14 @@ void syscallHandler(struct SyscallFrame *frame) {
         case SYS_CHDIR: {
             const char *path = (const char *)frame->ebx;
             frame->eax = sysChDir(path);
+            break;
+        }
+
+        case SYS_TIMER_TICKS: {
+            uint64_t value = pitTicks();
+            frame->eax = (uint32_t)value;
+            frame->edx = (uint32_t)(value >> 32);
+            frame->ecx = pitTickFrequency();
             break;
         }
 
