@@ -25,8 +25,8 @@ KERNEL_ENTRY     equ 0x10000
     out 0x92, al
 
 ; Get BIOS Memory Map
-    xor bx, bx                              ; Continuation Value
-    xor bp, bp                              ; Index into Memory Map
+    xor ebx, ebx                            ; Continuation value
+    xor ebp, ebp                            ; Index into memory map
 
     mov ax, 0x0000
     mov es, ax                              ; Set ES to 0 for BIOS call
