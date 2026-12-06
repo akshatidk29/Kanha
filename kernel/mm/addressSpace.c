@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "mm/addressSpace.h"
+#include "mm/anonymous.h"
 #include "mm/pmm.h"
 #include "mm/paging.h"
 #include "mm/memLayout.h"
@@ -49,6 +50,7 @@ int destroyAddressSpace(struct AddressSpace *as){
     if(directory == currentDirectory)
         return -1;
 
+    anonymousRelease(as);
     uint32_t *pd = (uint32_t *)PHYS_TO_VIRT(directory);
 
     // Free user page tables in PDE 0 to 767

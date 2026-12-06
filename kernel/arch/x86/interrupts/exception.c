@@ -2,6 +2,7 @@
 #include "hardware/pic.h"
 #include "drivers/vga.h"
 #include "mm/paging.h"
+#include "mm/anonymous.h"
 #include "interrupts/exception.h"
 #include "mm/memLayout.h"
 #include "core/trace.h"
@@ -111,6 +112,8 @@ void exceptionHandlerPageFault(uint32_t faultAddress, uint32_t errorCode){
     if (user && !reserved) {
         struct Process *process = currentProcess();
         if (process && process->pid != 0) {
+            if (!present && !instruction && anonymousHandleFault(&process->addressSpace, faultAddress, errorCode) == 0)
+                return;
             LAB_TRACE("user-page-fault", "address", faultAddress, "error", errorCode);
             kprintf("Process %d: user page fault at 0x%x (error 0x%x)\n", process->pid, faultAddress, errorCode);
             processExit(139);

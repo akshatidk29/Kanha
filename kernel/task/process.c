@@ -1,6 +1,7 @@
 #include "mm/pmm.h"
 #include "mm/paging.h"
 #include "mm/heap.h"
+#include "mm/anonymous.h"
 #include "task/process.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -396,7 +397,8 @@ struct Process *processFork(struct SyscallFrame *parentFrame) {
     childProc->threadCount = 1;
     childProc->state = PROCESS_RUNNING;
 
-    if (addProcess(childProc) != 0) {
+    if (anonymousClone(&childProc->addressSpace, &parentProc->addressSpace) != 0 ||
+        addProcess(childProc) != 0) {
         kFree(childThread);
         kFree(kstack);
         pmmDeallocateFrame(childStackPhys);
@@ -417,12 +419,12 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
     if (!frame || !path)
         return -1;
 
-    struct VfsNode *node = vfsOpen(path);
-    if (!node || node->type != REGULAR || node->size > USER_CODE_PAGES * PAGE_SIZE)
+    struct Process *proc = currentProcess();
+    if (!proc || anonymousPrepareString(&proc->addressSpace, path) != 0)
         return -1;
 
-    struct Process *proc = currentProcess();
-    if (!proc)
+    struct VfsNode *node = vfsOpen(path);
+    if (!node || node->type != REGULAR || node->size > USER_CODE_PAGES * PAGE_SIZE)
         return -1;
 
     // Buffer arguments into kernel memory before modifying user address space
@@ -430,8 +432,15 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
     int argc = 0;
 
     if (argv) {
-        while (argv[argc] != NULL && argc < MAX_EXEC_ARGS) {
-            strncpy(kargs[argc], argv[argc], MAX_EXEC_ARG_LEN - 1);
+        while (argc < MAX_EXEC_ARGS) {
+            if (anonymousPrepareRange(&proc->addressSpace, &argv[argc], sizeof(argv[argc])) != 0)
+                return -1;
+            const char *arg = argv[argc];
+            if (!arg)
+                break;
+            if (anonymousPrepareString(&proc->addressSpace, arg) != 0)
+                return -1;
+            strncpy(kargs[argc], arg, MAX_EXEC_ARG_LEN - 1);
             kargs[argc][MAX_EXEC_ARG_LEN - 1] = '\0';
             argc++;
         }
@@ -451,6 +460,7 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
     curr->procNext = NULL;
     proc->threadCount = 1;
 
+    anonymousRelease(&proc->addressSpace);
     for (int i = 3; i < MAX_FD; i++) {
         proc->files[i].node = NULL;
         proc->files[i].offset = 0;

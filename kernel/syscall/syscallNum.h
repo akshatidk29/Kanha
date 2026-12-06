@@ -17,4 +17,7 @@
 #define SYS_GETCWD  14
 #define SYS_CHDIR   15
 #define SYS_TIMER_TICKS 16
-#endif 
+#define SYS_ANON_RESERVE 17
+#define SYS_ANON_RESIDENT 18
+#define SYS_ANON_RELEASE 19
+#endif

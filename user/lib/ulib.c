@@ -88,3 +88,15 @@ int getCwd(char *buf){
 int chDir(const char *path){
     return syscall1(SYS_CHDIR, (int)path);
 }
+
+void *anonReserve(uint32_t pages) {
+    return (void *)(uintptr_t)syscall1(SYS_ANON_RESERVE, (int)pages);
+}
+
+uint32_t anonResident(void) {
+    return (uint32_t)syscall0(SYS_ANON_RESIDENT);
+}
+
+void anonRelease(void) {
+    syscall0(SYS_ANON_RELEASE);
+}

@@ -29,6 +29,11 @@ int readDir(const char *path, char *buf, size_t maxLen);
 int getCwd(char *buf);
 int chDir(const char *path);
 
+// Reserve 1–64 anonymous pages of 4 KiB each. Returns NULL on failure.
+void *anonReserve(uint32_t pages);
+uint32_t anonResident(void);
+void anonRelease(void);
+
 void yield(void);
 void sleep(uint32_t ms);
 void exit(int status) __attribute__((noreturn));

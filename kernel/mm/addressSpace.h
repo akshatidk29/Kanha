@@ -10,6 +10,7 @@
 
 struct AddressSpace{
     uint32_t pageDirectory;
+    uint32_t anonymousPages;
 };
 
 int createAddressSpace(struct AddressSpace *as);

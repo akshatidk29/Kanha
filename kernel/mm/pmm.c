@@ -4,6 +4,7 @@
 
 #include "mm/memLayout.h"
 #include "boot/e820.h"
+#include "task/lock.h"
 
 #define BITS_PER_BYTE 8u
 #define BITMAP_SIZE   (PMM_FRAME_COUNT / BITS_PER_BYTE)
@@ -107,13 +108,16 @@ void pmmInitialize(void* bootInfo){
 }
 
 uint32_t pmmAllocateFrame(){
+    uint32_t flags = disableInterrupts();
     for(uint32_t frame = 0; frame < PMM_FRAME_COUNT; frame++){
         if(isFrameBitSet(usable_bitMap, frame) && !isFrameBitSet(used_bitMap, frame)){
             setFrameBit(used_bitMap, frame);
             freeFrameCount--;
+            restoreInterrupts(flags);
             return frame * PMM_PAGE_SIZE;
         }
     }
+    restoreInterrupts(flags);
     return 0;
 }
 
@@ -126,13 +130,16 @@ int pmmDeallocateFrame(uint32_t phyAddress){
     }
 
     uint32_t frame = phyAddress / PMM_PAGE_SIZE;
+    uint32_t flags = disableInterrupts();
 
     if(!isFrameBitSet(used_bitMap, frame) || !isFrameBitSet(usable_bitMap, frame)){
+        restoreInterrupts(flags);
         return -1;
     }
 
     unsetFrameBit(used_bitMap, frame);
     freeFrameCount++;
+    restoreInterrupts(flags);
 
     return 0;
 }

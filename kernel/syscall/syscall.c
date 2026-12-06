@@ -10,9 +10,20 @@
 #include "task/scheduler.h"
 #include "fs/vfs.h"
 #include "lib/string.h"
+#include "mm/anonymous.h"
+
+static int prepareUserRange(const void *buffer, size_t length) {
+    struct Process *proc = currentProcess();
+    return proc ? anonymousPrepareRange(&proc->addressSpace, buffer, length) : -1;
+}
+
+static int prepareUserPath(const char *path) {
+    struct Process *proc = currentProcess();
+    return proc && path ? anonymousPrepareString(&proc->addressSpace, path) : -1;
+}
 
 static int sysOpen(const char *path, int flags) {
-    if (!path) {
+    if (prepareUserPath(path) != 0) {
         return -1;
     }
 
@@ -65,7 +76,7 @@ static int sysClose(int fd) {
 
 static int sysRead(int fd, char *buf, uint32_t len) {
 
-    if (!buf || len == 0)
+    if (!buf || len == 0 || prepareUserRange(buf, len) != 0)
         return -1;
 
     if (fd == 0) {
@@ -102,7 +113,7 @@ static int sysRead(int fd, char *buf, uint32_t len) {
 
 static int sysWrite(int fd, const char *buf, uint32_t len) {
 
-    if (!buf)
+    if (!buf || prepareUserRange(buf, len) != 0)
         return -1;
 
     if (fd == 1 || fd == 2) {
@@ -132,6 +143,8 @@ static int sysGetCwd(char *buffer){
         return -1;
     struct Process *proc = currentProcess();
     if(proc && proc->cwd[0] != '\0'){
+        if (anonymousPrepareRange(&proc->addressSpace, buffer, strlen(proc->cwd) + 1) != 0)
+            return -1;
         strcpy(buffer, proc->cwd);
         return 0;
     }
@@ -139,7 +152,7 @@ static int sysGetCwd(char *buffer){
 }
 
 static int sysChDir(const char* path){
-    if(!path)
+    if (prepareUserPath(path) != 0)
         return -1;
 
     char resolvedPath[128];
@@ -159,17 +172,19 @@ static int sysChDir(const char* path){
 }
 
 static int sysMkdir(const char *path) {
-    if (!path)
+    if (prepareUserPath(path) != 0)
         return -1;
     struct VfsNode *node = vfsCreate(path, DIR);
     return (node != NULL) ? 0 : -1;
 }
 
 static int sysReadDir(const char* path, char* buf, uint32_t maxLen){
+    if (prepareUserPath(path) != 0 || !buf || maxLen < 2 || prepareUserRange(buf, maxLen) != 0)
+        return -1;
 
     struct VfsNode* node = vfsOpen(path);
 
-    if (!node || node->type != DIR || !buf || maxLen < 2)
+    if (!node || node->type != DIR)
         return -1;
     
     uint32_t offset = 0;
@@ -194,6 +209,8 @@ static int sysReadDir(const char* path, char* buf, uint32_t maxLen){
 
 
 static int sysSpawn(const char* path){
+    if (prepareUserPath(path) != 0)
+        return -1;
     struct Process *proc = processSpawn(path);
     return proc ? proc->pid : -1;
 }
@@ -306,7 +323,10 @@ void syscallHandler(struct SyscallFrame *frame) {
             int pid = (int)frame->ebx;
             int *status = (int *)frame->ecx;
             int options = (int)frame->edx;
-            frame->eax = processWaitPid(pid, status, options);
+            if (status && prepareUserRange(status, sizeof(*status)) != 0)
+                frame->eax = -1;
+            else
+                frame->eax = processWaitPid(pid, status, options);
             break;
         }
 
@@ -346,6 +366,26 @@ void syscallHandler(struct SyscallFrame *frame) {
             frame->eax = (uint32_t)value;
             frame->edx = (uint32_t)(value >> 32);
             frame->ecx = pitTickFrequency();
+            break;
+        }
+
+        case SYS_ANON_RESERVE: {
+            struct Process *proc = currentProcess();
+            frame->eax = proc && proc->pid ? anonymousReserve(&proc->addressSpace, frame->ebx) : 0;
+            break;
+        }
+
+        case SYS_ANON_RESIDENT: {
+            struct Process *proc = currentProcess();
+            frame->eax = proc && proc->pid ? anonymousResident(&proc->addressSpace) : 0;
+            break;
+        }
+
+        case SYS_ANON_RELEASE: {
+            struct Process *proc = currentProcess();
+            if (proc && proc->pid)
+                anonymousRelease(&proc->addressSpace);
+            frame->eax = 0;
             break;
         }
 
