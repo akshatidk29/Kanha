@@ -43,8 +43,9 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 ### Storage and Filesystem
 * **ATA PIO Driver**: PIO IDE driver on Primary ATA bus.
 * **Block Buffer Cache**: In-memory LRU cache with write-through flushing.
-* **Virtual File System (VFS)**: Hierarchical directory tree LCRS nodes.
+* **Virtual File System (VFS)**: Shared path lookup, a directory tree, mount points, and filesystem operations.
 * **ext2 Filesystem**: Full persistent on-disk ext2 driver.
+* **RAMFS**: Volatile in-memory files and directories at `/work` with `-DKANHA_WORK_FS=ramfs`. The default `ext2` profile keeps `/work` on disk.
 
 ### System Calls
 * `SYS_EXIT`    : Terminate process/thread and return status code.
@@ -92,6 +93,8 @@ The [five teaching labs](docs/labs/README.md) follow Kanha in QEMU from BIOS boo
 The [disappearing file exercise](docs/labs/Exercise.md) uses reproducible QEMU recordings and ext2 images to investigate two cases with the same shell error.
 
 [Lab 6](<docs/labs/Lab 06.md>) uses `lab-schedule` to run the same workload under both policies and measure response time and the sleeper's wait for the CPU.
+
+[Lab 7](<docs/labs/Lab 07.md>) uses `lab-filesystem` to run the same file commands on ext2 and RAMFS and compare what survives reboot.
 
 ## Building and Running
 

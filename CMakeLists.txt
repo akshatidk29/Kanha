@@ -20,6 +20,11 @@ set(schedulerPolicy_fcfs schedulerFcfs)
 if(NOT DEFINED schedulerPolicy_${KANHA_SCHEDULER})
     message(FATAL_ERROR "Unknown Kanha scheduler '${KANHA_SCHEDULER}'")
 endif()
+set(KANHA_WORK_FS "ext2" CACHE STRING "Filesystem at /work")
+set_property(CACHE KANHA_WORK_FS PROPERTY STRINGS ext2 ramfs)
+if(NOT KANHA_WORK_FS STREQUAL "ext2" AND NOT KANHA_WORK_FS STREQUAL "ramfs")
+    message(FATAL_ERROR "Unknown Kanha /work filesystem '${KANHA_WORK_FS}'")
+endif()
 
 set(USER_BIN_DIR "${BUILD_DIR}/bin")
 if(KANHA_TEACHING)
@@ -162,9 +167,13 @@ add_executable(kernel.elf
     kernel/fs/vfs.c
     kernel/fs/bcache.c
     kernel/fs/ext2.c
+    kernel/fs/ramfs.c
 )
 
 target_compile_definitions(kernel.elf PRIVATE KANHA_SCHEDULER_POLICY=${schedulerPolicy_${KANHA_SCHEDULER}})
+if(KANHA_WORK_FS STREQUAL "ramfs")
+    target_compile_definitions(kernel.elf PRIVATE KANHA_WORK_RAMFS)
+endif()
 
 if(KANHA_TEACHING)
     target_sources(kernel.elf PRIVATE kernel/core/trace.c)
@@ -236,6 +245,13 @@ if(KANHA_TEACHING)
     )
     add_custom_target(lab-schedule
         COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_schedule.py" "${KANHA_SCHEDULER}"
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(lab-filesystem
+        COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_filesystem.py" "${KANHA_WORK_FS}" "${KANHA_SCHEDULER}"
         DEPENDS kanha.img
         WORKING_DIRECTORY "${BUILD_DIR}"
         USES_TERMINAL

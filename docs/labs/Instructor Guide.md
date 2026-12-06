@@ -1,6 +1,6 @@
 # Instructor guide
 
-The module is intended for an operating systems course with prior exposure to C and basic computer architecture. Students use one guest for five connected boot-to-disk labs, then compare scheduling policies in Lab 6.
+The module is intended for an operating systems course with prior exposure to C and basic computer architecture. Students use one guest for five connected boot-to-disk labs, then compare scheduling policies in Lab 6 and filesystem backends in Lab 7.
 
 ## Preparation
 
@@ -22,6 +22,7 @@ Score each lab out of four. Give one point each for a reasoned prediction, relev
 | [4 · Timer interrupts and scheduling](<Lab 04.md>) | Output from both workload variants, a timer-driven switch, and the timing and trace results for both sleep requests. | The quantum determines when a periodic scheduling decision is made. A decision may find no runnable successor. Match sleep, wake, and resume by TID. Wake marks readiness and resume marks when execution continues. The elapsed command time also includes starting and reaping the child. |
 | [5 · Persistent storage](<Lab 05.md>) | Trace and `debugfs` agree on inode and data block. The same root image retains the file and a fresh image lacks it. | Directory entries connect names to inodes. The selected 1 KiB data block maps to two adjacent 512-byte sectors. A warm read can use the cache, and a global cache count includes data and metadata activity. |
 | [6 · Compare scheduling policies](<Lab 06.md>) | Two summaries, CPU-B's first dispatch, and the sleeper's wake and resume ticks. | RR can dispatch CPU-B while CPU-A still has CPU work. FCFS keeps CPU-A running until it reaches its wait call. The interrupt wakes the sleeper under both policies. FIFO arrival order and the preemption rule explain the different waits. |
+| [7 · Compare ext2 and RAMFS](<Lab 07.md>) | Two summaries, a pre-reboot reopen in each profile, a matched ext2 block and ATA sector pair, and the RAMFS image comparison. | Mount resolution selects an adapter before lookup of the file. RAMFS supplies the same immediate reads and loses both the name and bytes on reboot. The ext2 copy survives on disk. Mounting RAMFS over an existing directory hides its contents from guest lookup. |
 
 Accept run-specific PIDs, TIDs, E820 entries, inode and block numbers, and addresses. The processor can set accessed or dirty flags during a page walk, so compare frame fields separately from flags. Sequence numbers establish the order of recorded events within one boot. The automated check verifies the baseline guest. Assess the student experiments using their own submissions.
 
