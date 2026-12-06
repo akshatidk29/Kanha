@@ -20,4 +20,6 @@
 #define SYS_ANON_RESERVE 17
 #define SYS_ANON_RESIDENT 18
 #define SYS_ANON_RELEASE 19
+#define SYS_PIPE    20
+#define SYS_DUP2    21
 #endif

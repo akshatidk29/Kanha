@@ -19,15 +19,20 @@ static struct Process kernelProcess;
 static volatile int processCount = 0;
 struct Process *processTable[MAX_PROCESSES];
 
-SpinLock processTableLock;
+static uint32_t allocatePid(void) {
+    uint32_t flags = disableInterrupts();
+    uint32_t pid = nextPid++;
+    restoreInterrupts(flags);
+    return pid;
+}
 
 static int addProcess(struct Process *proc) {
     if (!proc)
         return -1;
 
-    spinLockAcquire(&processTableLock);
+    uint32_t flags = disableInterrupts();
     if (processCount >= MAX_PROCESSES) {
-        spinLockRelease(&processTableLock);
+        restoreInterrupts(flags);
         return -1;
     }
 
@@ -35,12 +40,12 @@ static int addProcess(struct Process *proc) {
         if (processTable[i] == NULL) {
             processTable[i] = proc;
             processCount++;
-            spinLockRelease(&processTableLock);
+            restoreInterrupts(flags);
             return 0;
         }
     }
 
-    spinLockRelease(&processTableLock);
+    restoreInterrupts(flags);
     return -1;
 }
 
@@ -48,35 +53,34 @@ static int removeProcess(struct Process *proc) {
     if (!proc)
         return -1;
 
-    spinLockAcquire(&processTableLock);
+    uint32_t flags = disableInterrupts();
     for (int i = 0; i < MAX_PROCESSES; i++) {
         if (processTable[i] == proc) {
             processTable[i] = NULL;
             processCount--;
-            spinLockRelease(&processTableLock);
+            restoreInterrupts(flags);
             return 0;
         }
     }
 
-    spinLockRelease(&processTableLock);
+    restoreInterrupts(flags);
     return -1;
 }
 
 struct Process *processFindByPid(uint32_t pid) {
-    spinLockAcquire(&processTableLock);
+    uint32_t flags = disableInterrupts();
     for (int i = 0; i < MAX_PROCESSES; i++) {
         if (processTable[i] && processTable[i]->pid == pid) {
             struct Process *proc = processTable[i];
-            spinLockRelease(&processTableLock);
+            restoreInterrupts(flags);
             return proc;
         }
     }
-    spinLockRelease(&processTableLock);
+    restoreInterrupts(flags);
     return NULL;
 }
 
 void processInitialize(void) {
-    spinLockInit(&processTableLock);
     for (int i = 0; i < MAX_PROCESSES; i++) {
         processTable[i] = NULL;
     }
@@ -128,20 +132,23 @@ static struct Process *processCreate(const uint8_t *code, uint32_t codeSize) {
         return NULL;
     }
 
-    spinLockAcquire(&processTableLock);
+    uint32_t flags = disableInterrupts();
     if (processCount >= MAX_PROCESSES) {
-        spinLockRelease(&processTableLock);
+        restoreInterrupts(flags);
         return NULL;
     }
-    spinLockRelease(&processTableLock);
+    restoreInterrupts(flags);
 
     struct Process *proc = (struct Process *)kMalloc(sizeof(struct Process));
     if (!proc) {
         return NULL;
     }
     memset(proc, 0, sizeof(struct Process));
+    proc->files[0].type = FD_CONSOLE_IN;
+    proc->files[1].type = FD_CONSOLE_OUT;
+    proc->files[2].type = FD_CONSOLE_OUT;
 
-    proc->pid = nextPid++;
+    proc->pid = allocatePid();
     proc->state = PROCESS_CREATED;
     strcpy(proc->cwd, "/");
     proc->exitCode = 0;
@@ -266,12 +273,12 @@ struct Process *processFork(struct SyscallFrame *parentFrame) {
     if (!parentFrame)
         return NULL;
 
-    spinLockAcquire(&processTableLock);
+    uint32_t flags = disableInterrupts();
     if (processCount >= MAX_PROCESSES) {
-        spinLockRelease(&processTableLock);
+        restoreInterrupts(flags);
         return NULL;
     }
-    spinLockRelease(&processTableLock);
+    restoreInterrupts(flags);
 
     struct Process *parentProc = currentProcess();
     if (!parentProc)
@@ -282,11 +289,7 @@ struct Process *processFork(struct SyscallFrame *parentFrame) {
         return NULL;
     memset(childProc, 0, sizeof(struct Process));
 
-    for (int i = 0; i < MAX_FD; i++) {
-        childProc->files[i] = parentProc->files[i];
-    }
-
-    childProc->pid = nextPid++;
+    childProc->pid = allocatePid();
     childProc->state = PROCESS_CREATED;
     strcpy(childProc->cwd, parentProc->cwd);
     childProc->exitCode = 0;
@@ -374,6 +377,7 @@ struct Process *processFork(struct SyscallFrame *parentFrame) {
     childThread->kernelStack = kstack;
     childThread->process = childProc;
     childThread->schedNext = NULL;
+    childThread->waitingOn = NULL;
     childThread->procNext = NULL;
 
     uint8_t *stackTop = (uint8_t *)kstack + STACK_SIZE;
@@ -397,8 +401,10 @@ struct Process *processFork(struct SyscallFrame *parentFrame) {
     childProc->threadCount = 1;
     childProc->state = PROCESS_RUNNING;
 
-    if (anonymousClone(&childProc->addressSpace, &parentProc->addressSpace) != 0 ||
-        addProcess(childProc) != 0) {
+    int cloned = anonymousClone(&childProc->addressSpace, &parentProc->addressSpace);
+    uint32_t publishFlags = disableInterrupts();
+    if (cloned != 0 || parentProc->state == PROCESS_TERMINATED || addProcess(childProc) != 0) {
+        restoreInterrupts(publishFlags);
         kFree(childThread);
         kFree(kstack);
         pmmDeallocateFrame(childStackPhys);
@@ -408,7 +414,12 @@ struct Process *processFork(struct SyscallFrame *parentFrame) {
         return NULL;
     }
 
+    for (int i = 0; i < MAX_FD; i++) {
+        childProc->files[i] = parentProc->files[i];
+        descriptorRetain(&childProc->files[i]);
+    }
     readyThreadsPush(childThread);
+    restoreInterrupts(publishFlags);
     return childProc;
 }
 
@@ -461,10 +472,6 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
     proc->threadCount = 1;
 
     anonymousRelease(&proc->addressSpace);
-    for (int i = 3; i < MAX_FD; i++) {
-        proc->files[i].node = NULL;
-        proc->files[i].offset = 0;
-    }
 
     for (uint32_t p = 0; p < USER_CODE_PAGES; p++) {
         uint32_t codePhys = 0;
@@ -560,11 +567,16 @@ void processSetForeground(int pid) {
     foregroundPid = pid;
 }
 
+static void closeProcessDescriptors(struct Process *proc) {
+    for (int i = 0; i < MAX_FD; i++)
+        descriptorClose(&proc->files[i]);
+}
+
 int processKill(int pid, int exitCode) {
     if (pid <= 0)
         return -1;
 
-    spinLockAcquire(&processTableLock);
+    uint32_t flags = disableInterrupts();
     struct Process *target = NULL;
     for (int i = 0; i < MAX_PROCESSES; i++) {
         if (processTable[i] && (int)processTable[i]->pid == pid) {
@@ -574,7 +586,7 @@ int processKill(int pid, int exitCode) {
     }
 
     if (!target || target->state == PROCESS_TERMINATED) {
-        spinLockRelease(&processTableLock);
+        restoreInterrupts(flags);
         return -1;
     }
 
@@ -587,7 +599,9 @@ int processKill(int pid, int exitCode) {
         t = t->procNext;
     }
 
-    spinLockRelease(&processTableLock);
+    closeProcessDescriptors(target);
+    LAB_TRACE("process-kill", "target", pid, "status", exitCode);
+    restoreInterrupts(flags);
     return 0;
 }
 
@@ -612,6 +626,7 @@ void processExit(int exitCode) {
         t = t->procNext;
     }
 
+    closeProcessDescriptors(proc);
     threadExit();
 }
 
@@ -629,7 +644,7 @@ int processWaitPid(int pid, int *status, int options) {
         int hasChildren = 0;
         struct Process *target = NULL;
 
-        spinLockAcquire(&processTableLock);
+        uint32_t flags = disableInterrupts();
         if (pid > 0) {
             for (int i = 0; i < MAX_PROCESSES; i++) {
                 if (processTable[i] && processTable[i]->pid == (uint32_t)pid && processTable[i]->parent == parent) {
@@ -651,7 +666,7 @@ int processWaitPid(int pid, int *status, int options) {
                 }
             }
         } else {
-            spinLockRelease(&processTableLock);
+            restoreInterrupts(flags);
             if (foregroundPid == pid) {
                 foregroundPid = -1;
             }
@@ -659,7 +674,7 @@ int processWaitPid(int pid, int *status, int options) {
         }
 
         if (!hasChildren) {
-            spinLockRelease(&processTableLock);
+            restoreInterrupts(flags);
             if (foregroundPid == pid) {
                 foregroundPid = -1;
             }
@@ -680,7 +695,7 @@ int processWaitPid(int pid, int *status, int options) {
                     break;
                 }
             }
-            spinLockRelease(&processTableLock);
+            restoreInterrupts(flags);
 
             if (status) {
                 *status = childExitCode;
@@ -708,7 +723,7 @@ int processWaitPid(int pid, int *status, int options) {
             return childPid;
         }
 
-        spinLockRelease(&processTableLock);
+        restoreInterrupts(flags);
 
         if (options & 1) {
             if (foregroundPid == pid) {

@@ -75,8 +75,34 @@ void schedulerTerminateThread(struct Thread *thread) {
         queueRemove(&readyQueue, thread);
     else if (thread->state == THREAD_SLEEPING)
         queueRemove(&sleepQueue, thread);
+    else if (thread->state == THREAD_BLOCKED) {
+        struct Thread **link = &thread->waitingOn->head;
+        while (*link && *link != thread)
+            link = &(*link)->schedNext;
+        if (*link)
+            *link = thread->schedNext;
+        thread->waitingOn = NULL;
+        thread->schedNext = NULL;
+    }
     thread->state = THREAD_TERMINATED;
     restoreInterrupts(flags);
+}
+
+void schedulerBlock(struct ThreadWaitQueue *queue) {
+    currentThread->state = THREAD_BLOCKED;
+    currentThread->waitingOn = queue;
+    currentThread->schedNext = queue->head;
+    queue->head = currentThread;
+    yield();
+}
+
+void schedulerWakeAll(struct ThreadWaitQueue *queue) {
+    while (queue->head) {
+        struct Thread *thread = queue->head;
+        queue->head = thread->schedNext;
+        thread->waitingOn = NULL;
+        readyThreadsPush(thread);
+    }
 }
 
 void yield(void) {

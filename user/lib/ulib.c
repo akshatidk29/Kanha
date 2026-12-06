@@ -46,6 +46,14 @@ int close(int fd) {
     return syscall1(SYS_CLOSE, fd);
 }
 
+int pipe(int ends[2]) {
+    return syscall1(SYS_PIPE, (int)ends);
+}
+
+int dup2(int oldFd, int newFd) {
+    return syscall2(SYS_DUP2, oldFd, newFd);
+}
+
 int mkdir(const char *path) {
     return syscall1(SYS_MKDIR, (int)path);
 }

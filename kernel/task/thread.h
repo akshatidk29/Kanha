@@ -9,10 +9,12 @@ enum ThreadState{
     THREAD_READY,
     THREAD_RUNNING,
     THREAD_SLEEPING,
+    THREAD_BLOCKED,
     THREAD_TERMINATED,
 };
 
 struct Process;
+struct ThreadWaitQueue;
 
 struct Thread{
 
@@ -24,6 +26,7 @@ struct Thread{
     void *kernelStack;
     uint32_t *stackPointer;
     struct Thread* schedNext;
+    struct ThreadWaitQueue *waitingOn;
     struct Thread* procNext;
 
     struct Process* process;  

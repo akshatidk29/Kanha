@@ -8,9 +8,12 @@
 #include "task/thread.h"
 #include "task/process.h"
 #include "task/scheduler.h"
+#include "task/lock.h"
 #include "fs/vfs.h"
+#include "fs/pipe.h"
 #include "lib/string.h"
 #include "mm/anonymous.h"
+#include "mm/paging.h"
 
 static int prepareUserRange(const void *buffer, size_t length) {
     struct Process *proc = currentProcess();
@@ -22,64 +25,134 @@ static int prepareUserPath(const char *path) {
     return proc && path ? anonymousPrepareString(&proc->addressSpace, path) : -1;
 }
 
-static int sysOpen(const char *path, int flags) {
-    if (prepareUserPath(path) != 0) {
-        return -1;
+static struct FileDescriptor *getDescriptor(struct Process *proc, int fd) {
+    if (!proc || proc->state == PROCESS_TERMINATED || fd < 0 || fd >= MAX_FD ||
+        proc->files[fd].type == FD_NONE)
+        return NULL;
+    return &proc->files[fd];
+}
+
+static int findFreeDescriptor(struct Process *proc, int start) {
+    for (int i = start; i < MAX_FD; i++) {
+        if (proc->files[i].type == FD_NONE)
+            return i;
     }
+    return -1;
+}
+
+static int pipeBufferMapped(struct Process *proc, const void *buffer, uint32_t count) {
+    if (count == 0)
+        return 1;
+    uintptr_t start = (uintptr_t)buffer;
+    if (start < ADDRESS_SPACE_USER_START || start >= ADDRESS_SPACE_USER_END ||
+        count > ADDRESS_SPACE_USER_END - start)
+        return 0;
+
+    uintptr_t last = start + count - 1;
+    for (uintptr_t page = start & ~(PAGE_SIZE - 1); page <= last; page += PAGE_SIZE) {
+        uint32_t phys;
+        if (addressSpaceGetPhysicalAddress(&proc->addressSpace, page, &phys) != 0)
+            return 0;
+    }
+    return 1;
+}
+
+static int sysOpen(const char *path, int flags) {
+    if (prepareUserPath(path) != 0)
+        return -1;
 
     struct Process *proc = currentProcess();
-    if (!proc) {
+    int fd = findFreeDescriptor(proc, 3);
+    if (fd < 0)
         return -1;
-    }
-
-    int freeFd = -1;
-    for (int i = 3; i < MAX_FD; i++) {
-        if (proc->files[i].node == NULL) {
-            freeFd = i;
-            break;
-        }
-    }
-
-    if (freeFd == -1) {
-        return -1;
-    }
 
     struct VfsNode *node = vfsOpen(path);
-    if (!node) {
-        if (flags & 0x0040) { // O_CREAT
-            node = vfsCreate(path, REGULAR);
-        }
-    }
+    if (!node && (flags & 0x0040)) // O_CREAT
+        node = vfsCreate(path, REGULAR);
+    if (!node || node->type != REGULAR)
+        return -1;
 
-    if (!node || node->type != REGULAR) {
+    uint32_t irqFlags = disableInterrupts();
+    if (proc->state == PROCESS_TERMINATED || proc->files[fd].type != FD_NONE) {
+        restoreInterrupts(irqFlags);
         return -1;
     }
-
-    proc->files[freeFd].node = node;
-    proc->files[freeFd].offset = 0;
-    proc->files[freeFd].flags = flags;
-    return freeFd;
+    proc->files[fd] = (struct FileDescriptor){ .type = FD_FILE, .node = node, .flags = flags };
+    restoreInterrupts(irqFlags);
+    return fd;
 }
 
 static int sysClose(int fd) {
-    if (fd < 3 || fd >= MAX_FD)
-        return -1;
+    uint32_t flags = disableInterrupts();
+    struct FileDescriptor *file = getDescriptor(currentProcess(), fd);
+    if (file)
+        descriptorClose(file);
+    restoreInterrupts(flags);
+    return file ? 0 : -1;
+}
 
+static int sysPipe(int *ends) {
     struct Process *proc = currentProcess();
-    if (!proc || proc->files[fd].node == NULL) 
+    if (!proc || prepareUserRange(ends, 2 * sizeof(*ends)) != 0 ||
+        !pipeBufferMapped(proc, ends, 2 * sizeof(*ends)))
         return -1;
 
-    proc->files[fd].node = NULL;
-    proc->files[fd].offset = 0;
+    uint32_t flags = disableInterrupts();
+    int reader = findFreeDescriptor(proc, 3);
+    int writer = reader < 0 ? -1 : findFreeDescriptor(proc, reader + 1);
+    if (proc->state == PROCESS_TERMINATED || writer < 0) {
+        restoreInterrupts(flags);
+        return -1;
+    }
+
+    struct Pipe *pipe = pipeCreate();
+    if (!pipe) {
+        restoreInterrupts(flags);
+        return -1;
+    }
+    proc->files[reader] = (struct FileDescriptor){ .type = FD_PIPE_READ, .pipe = pipe };
+    proc->files[writer] = (struct FileDescriptor){ .type = FD_PIPE_WRITE, .pipe = pipe };
+    ends[0] = reader;
+    ends[1] = writer;
+    restoreInterrupts(flags);
     return 0;
 }
 
-static int sysRead(int fd, char *buf, uint32_t len) {
+static int sysDup2(int oldFd, int newFd) {
+    uint32_t flags = disableInterrupts();
+    struct Process *proc = currentProcess();
+    struct FileDescriptor *source = getDescriptor(proc, oldFd);
+    if (!source || newFd < 0 || newFd >= MAX_FD) {
+        restoreInterrupts(flags);
+        return -1;
+    }
+    if (oldFd != newFd) {
+        descriptorRetain(source);
+        descriptorClose(&proc->files[newFd]);
+        proc->files[newFd] = *source;
+    }
+    restoreInterrupts(flags);
+    return newFd;
+}
 
-    if (!buf || len == 0 || prepareUserRange(buf, len) != 0)
+static int sysRead(int fd, char *buf, uint32_t len) {
+    if (!buf || prepareUserRange(buf, len) != 0)
         return -1;
 
-    if (fd == 0) {
+    uint32_t flags = disableInterrupts();
+    struct Process *proc = currentProcess();
+    struct FileDescriptor *file = getDescriptor(proc, fd);
+    enum DescriptorType type = file ? file->type : FD_NONE;
+    if (type == FD_PIPE_READ) {
+        int bytes = len == 0 ? 0 : -1;
+        if (len && pipeBufferMapped(proc, buf, len))
+            bytes = pipeRead(file->pipe, buf, len);
+        restoreInterrupts(flags);
+        return bytes;
+    }
+    restoreInterrupts(flags);
+
+    if (type == FD_CONSOLE_IN) {
         uint32_t bytesRead = 0;
         while (bytesRead < len) {
             int c = stdinGetChar();
@@ -95,47 +168,44 @@ static int sysRead(int fd, char *buf, uint32_t len) {
         }
         return (int)bytesRead;
     }
-
-    if (fd >= 3 && fd < MAX_FD) {
-        struct Process *proc = currentProcess();
-        if (!proc || proc->files[fd].node == NULL)
-            return -1;
-
-        struct FileDescriptor *file = &proc->files[fd];
+    if (type == FD_FILE) {
         int bytes = vfsRead(file->node, file->offset, (uint8_t *)buf, len);
         if (bytes > 0)
             file->offset += bytes;
         return bytes;
     }
-
-    return -1; 
+    return -1;
 }
 
 static int sysWrite(int fd, const char *buf, uint32_t len) {
-
     if (!buf || prepareUserRange(buf, len) != 0)
         return -1;
 
-    if (fd == 1 || fd == 2) {
+    uint32_t flags = disableInterrupts();
+    struct Process *proc = currentProcess();
+    struct FileDescriptor *file = getDescriptor(proc, fd);
+    enum DescriptorType type = file ? file->type : FD_NONE;
+    if (type == FD_PIPE_WRITE) {
+        int bytes = pipeBufferMapped(proc, buf, len) ? pipeWrite(file->pipe, buf, len) : -1;
+        restoreInterrupts(flags);
+        return bytes;
+    }
+    restoreInterrupts(flags);
+
+    if (type == FD_CONSOLE_OUT) {
         for (uint32_t i = 0; i < len; i++) {
             serialWriteChar(buf[i]);
             vgaPutChar(buf[i]);
         }
         return len;
     }
-
-    if (fd >= 3 && fd < MAX_FD) {
-        struct Process *proc = currentProcess();
-        if (!proc || proc->files[fd].node == NULL) 
-            return -1;
-
-        struct FileDescriptor *file = &proc->files[fd];
+    if (type == FD_FILE) {
         int bytes = vfsWrite(file->node, file->offset, (uint8_t *)buf, len);
         if (bytes > 0)
             file->offset += bytes;
         return bytes;
     }
-    return -1; 
+    return -1;
 }
 
 static int sysGetCwd(char *buffer){
@@ -386,6 +456,16 @@ void syscallHandler(struct SyscallFrame *frame) {
             if (proc && proc->pid)
                 anonymousRelease(&proc->addressSpace);
             frame->eax = 0;
+            break;
+        }
+
+        case SYS_PIPE: {
+            frame->eax = sysPipe((int *)frame->ebx);
+            break;
+        }
+
+        case SYS_DUP2: {
+            frame->eax = sysDup2((int)frame->ebx, (int)frame->ecx);
             break;
         }
 

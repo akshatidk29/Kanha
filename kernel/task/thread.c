@@ -27,6 +27,7 @@ struct Thread* threadInitialize(void) {
     mainThread->kernelStack = (void*)(BOOT_STACK_TOP - STACK_SIZE);
     mainThread->stackPointer = NULL;
     mainThread->schedNext = NULL;
+    mainThread->waitingOn = NULL;
     mainThread->procNext = NULL;
 
     mainThread->process = NULL;
@@ -49,6 +50,7 @@ struct Thread *threadCreate(void (*func)(void *), void *arg) {
     thread->sleepTime = 0;
     thread->kernelStack = stack;
     thread->schedNext = NULL;
+    thread->waitingOn = NULL;
     thread->process = NULL;
     thread->procNext = NULL;
 

@@ -10,14 +10,7 @@
 
 #include "task/thread.h"
 #include "mm/addressSpace.h"
-
-struct VfsNode;
-
-struct FileDescriptor {
-    struct VfsNode *node; 
-    uint32_t offset;      
-    int flags;           
-};
+#include "fs/descriptor.h"
 
 enum ProcessState {
     PROCESS_CREATED,

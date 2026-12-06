@@ -18,6 +18,8 @@ int read(int fd, void *buf, size_t count);
 int write(int fd, const void *buf, size_t count);
 int open(const char *path, int flags);
 int close(int fd);
+int pipe(int ends[2]);
+int dup2(int oldFd, int newFd);
 int mkdir(const char *path);
 int spawn(const char *path);
 int fork(void);
