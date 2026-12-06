@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "drivers/blockDevice.h"
 #include "fs/vfs.h"
 
 #define EXT2_MAGIC 0xEF53
@@ -95,6 +96,6 @@ struct Ext2DirEntry {
 
 
 
-struct VfsNode *ext2Mount(uint8_t drive);
+struct VfsNode *ext2Mount(const struct BlockDevice *device);
 
 #endif

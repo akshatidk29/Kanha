@@ -98,9 +98,15 @@ void kernelMain(struct BootInfo *bootInfo){
     // Initialize ATA, Buffer Cache, and Mount ext2 root filesystem
     ataInitialize();
     bcacheInitialize();
-    if (vfsSetRoot(ext2Mount(ATA_DRIVE_SLAVE)) != 0)
+    const struct BlockDevice *rootDevice = ataBlockDevice(ATA_DRIVE_SLAVE);
+#ifdef KANHA_CACHE_DEMO
+    if (bcacheRunDemo(rootDevice) != 0)
+        kernelPanic("Cache demonstration failed\n");
+    bcacheInitialize();
+#endif
+    if (vfsSetRoot(ext2Mount(rootDevice)) != 0)
         kernelPanic("Root filesystem mount failed\n");
-    LAB_TRACE("root-mounted", "drive", ATA_DRIVE_SLAVE, "inode", 2);
+    LAB_TRACE("root-mounted", "drive", rootDevice->id, "inode", 2);
     mountWork();
 
     // Launch Shell

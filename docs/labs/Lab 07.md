@@ -54,4 +54,4 @@ Suppose the ext2 directory at `/work` already contains a file when the RAMFS bui
 
 **Submit** both summaries, the pre-reboot reads, and one trace excerpt per backend. Explain which data survived, where it was stored, and what a mount does to path lookup.
 
-[Previous lab](<Lab 06.md>) · [Lab index](README.md)
+[Previous lab](<Lab 06.md>) · [Lab index](README.md) · [Next lab](<Lab 08.md>)

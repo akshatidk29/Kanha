@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from lab import SEED, run_commands
+from lab import SEED, read_trace, run_commands
 from lab_exercise import debugfs
 
 
@@ -19,14 +19,6 @@ def require_event(events, name, **fields):
         if event == name and all(values.get(key) == str(value) for key, value in fields.items()):
             return values
     raise RuntimeError(f"Missing {name} {fields} in the filesystem trace")
-
-
-def read_trace(path):
-    events = []
-    for line in path.read_text().splitlines():
-        _, event, *fields = line.split()
-        events.append((event, dict(field.split("=") for field in fields)))
-    return events
 
 
 def check_trace(path, backend):

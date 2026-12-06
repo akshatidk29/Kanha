@@ -144,13 +144,18 @@ def run_commands(root, logs, name, commands, socket=None, qemu_args=()):
     return trace
 
 
-def check_trace(path):
+def read_trace(path):
     events = []
     for expected_sequence, line in enumerate(path.read_text().splitlines(), 1):
         sequence, event, *fields = line.split()
         if int(sequence) != expected_sequence:
             raise RuntimeError(f"Nonconsecutive trace sequence; see {path}")
         events.append((event, dict(field.split("=") for field in fields)))
+    return events
+
+
+def check_trace(path):
+    events = read_trace(path)
 
     def find(event, start=0, **fields):
         for index in range(start, len(events)):

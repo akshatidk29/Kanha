@@ -16,9 +16,11 @@ struct AtaDevice {
     char model[41];        // Model name string
 };
 
-void ataInitialize(void);
+struct BlockDevice;
 
+void ataInitialize(void);
 const struct AtaDevice *ataGetDevice(uint8_t drive);
+const struct BlockDevice *ataBlockDevice(uint8_t drive);
 
 int ataReadSector(uint8_t drive, uint32_t lba, uint8_t *buffer);
 int ataWriteSector(uint8_t drive, uint32_t lba, const uint8_t *buffer);

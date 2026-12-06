@@ -1,17 +1,16 @@
 #include "fs/ext2.h"
 #include "core/trace.h"
 #include "fs/bcache.h"
-#include "drivers/ata.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
 #include "mm/heap.h"
 
-static uint8_t ext2Drive = ATA_DRIVE_SLAVE;
+static const struct BlockDevice *ext2Device;
 
 static struct Ext2Superblock sb;
 static struct Ext2GroupDesc *groupDescs = NULL;
 
-static uint32_t blockSize = 1024;
+static const uint32_t blockSize = BLOCK_DEVICE_BLOCK_SIZE;
 static uint32_t numGroups = 0;
 
 static struct VfsNode ext2RootDir;
@@ -40,7 +39,7 @@ static int ext2ReadInode(uint32_t inodeNum, struct Ext2Inode *outInode) {
     uint32_t blockNum = groupDescs[groupIndex].inodeTable + (indexInGroup * inodeSize) / blockSize;
     uint32_t offsetInBlock = (indexInGroup * inodeSize) % blockSize;
 
-    struct Buffer *b = bcacheGet(ext2Drive, blockNum);
+    struct Buffer *b = bcacheGet(ext2Device, blockNum);
     if (!b) 
         return -1;
 
@@ -63,22 +62,22 @@ static int ext2WriteInode(uint32_t inodeNum, const struct Ext2Inode *inInode) {
     uint32_t blockNum = groupDescs[groupIndex].inodeTable + (indexInGroup * inodeSize) / blockSize;
     uint32_t offsetInBlock = (indexInGroup * inodeSize) % blockSize;
 
-    struct Buffer *b = bcacheGet(ext2Drive, blockNum);
+    struct Buffer *b = bcacheGet(ext2Device, blockNum);
     if (!b)
         return -1;
 
     memcpy(b->data + offsetInBlock, inInode, sizeof(struct Ext2Inode));
-    bcacheWrite(b);
+    int result = bcacheWrite(b);
     bcacheRelease(b);
-    return 0;
+    return result;
 }
 
 static void ext2SyncMetadata(void) {
-    bcacheWriteBlock(ext2Drive, 1, &sb);
+    bcacheWriteBlock(ext2Device, 1, &sb);
 
-    uint32_t descTableBlock = (blockSize == 1024) ? 2 : 1;
+    uint32_t descTableBlock = 2;
     size_t descTableBytes = numGroups * sizeof(struct Ext2GroupDesc);
-    struct Buffer *gb = bcacheGet(ext2Drive, descTableBlock);
+    struct Buffer *gb = bcacheGet(ext2Device, descTableBlock);
 
     if (gb) {
         memcpy(gb->data, groupDescs, descTableBytes);
@@ -92,7 +91,7 @@ static uint32_t ext2AllocBlock(void) {
         if (groupDescs[g].freeBlocksCount == 0)
             continue;
 
-        struct Buffer *b = bcacheGet(ext2Drive, groupDescs[g].blockBitmap);
+        struct Buffer *b = bcacheGet(ext2Device, groupDescs[g].blockBitmap);
         if (!b)
             continue;
 
@@ -112,7 +111,7 @@ static uint32_t ext2AllocBlock(void) {
 
                         uint8_t zeroBlock[1024];
                         memset(zeroBlock, 0, sizeof(zeroBlock));
-                        bcacheWriteBlock(ext2Drive, blockNum, zeroBlock);
+                        bcacheWriteBlock(ext2Device, blockNum, zeroBlock);
 
                         return blockNum;
                     }
@@ -130,7 +129,7 @@ static uint32_t ext2AllocInode(void) {
         if (groupDescs[g].freeInodesCount == 0)
             continue;
 
-        struct Buffer *b = bcacheGet(ext2Drive, groupDescs[g].inodeBitmap);
+        struct Buffer *b = bcacheGet(ext2Device, groupDescs[g].inodeBitmap);
         if (!b)
             continue;
 
@@ -198,7 +197,7 @@ static int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size
         } else if (fileBlock < 12 + ptrsPerBlock) {
             uint32_t indirectBlock = inode.blockPointers[12];
             if (indirectBlock != 0) {
-                struct Buffer *ib = bcacheGet(ext2Drive, indirectBlock);
+                struct Buffer *ib = bcacheGet(ext2Device, indirectBlock);
                 if (ib) {
                     uint32_t *table = (uint32_t *)ib->data;
                     diskBlock = table[fileBlock - 12];
@@ -211,7 +210,7 @@ static int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size
         if (diskBlock == 0) {
             memset(buffer + totalRead, 0, chunk);
         } else {
-            struct Buffer *b = bcacheGet(ext2Drive, diskBlock);
+            struct Buffer *b = bcacheGet(ext2Device, diskBlock);
             if (!b) {
                 break;
             }
@@ -256,7 +255,7 @@ static int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, siz
 
         uint32_t diskBlock = inode.blockPointers[fileBlock];
         LAB_TRACE("ext2-write", "inode", inodeNum, "block", diskBlock);
-        struct Buffer *b = bcacheGet(ext2Drive, diskBlock);
+        struct Buffer *b = bcacheGet(ext2Device, diskBlock);
         if (!b)
             break;
 
@@ -324,7 +323,7 @@ static struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, e
         dotdot->name[0] = '.';
         dotdot->name[1] = '.';
 
-        bcacheWriteBlock(ext2Drive, dirBlock, dirData);
+        bcacheWriteBlock(ext2Device, dirBlock, dirData);
 
         parentInode.linksCount++;
         ext2WriteInode(parentInodeNum, &parentInode);
@@ -336,7 +335,7 @@ static struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, e
     uint16_t neededLen = (uint16_t)((8 + nameLen + 3) & ~3);
 
     uint32_t pDirBlock = parentInode.blockPointers[0];
-    struct Buffer *pb = bcacheGet(ext2Drive, pDirBlock);
+    struct Buffer *pb = bcacheGet(ext2Device, pDirBlock);
     if (!pb)
         return NULL;
 
@@ -461,11 +460,13 @@ static void ext2PopulateDirectory(struct VfsNode *dirNode, uint32_t dirInodeNum)
     kFree(dirData);
 }
 
-struct VfsNode *ext2Mount(uint8_t drive) {
-    ext2Drive = drive;
+struct VfsNode *ext2Mount(const struct BlockDevice *device) {
+    if (!device)
+        return NULL;
+    ext2Device = device;
 
-    if (bcacheReadBlock(drive, 1, &sb) != 0) {
-        kprintf("EXT2: Failed to read superblock from drive %d\n", drive);
+    if (bcacheReadBlock(device, 1, &sb) != 0) {
+        kprintf("EXT2: Failed to read superblock from device 0x%x\n", device->id);
         return NULL;
     }
 
@@ -474,10 +475,19 @@ struct VfsNode *ext2Mount(uint8_t drive) {
         return NULL;
     }
 
-    blockSize = 1024 << sb.logBlockSize;
-    numGroups = (sb.blocksCount + sb.blocksPerGroup - 1) / sb.blocksPerGroup;
+    if (sb.logBlockSize != 0 || !sb.blocksPerGroup || !sb.inodesPerGroup ||
+        !sb.blocksCount || sb.blocksCount > device->blockCount) {
+        kprintf("EXT2: Expected a 1 KiB block filesystem within the device\n");
+        return NULL;
+    }
 
-    uint32_t descTableBlock = (blockSize == 1024) ? 2 : 1;
+    numGroups = 1 + (sb.blocksCount - 1) / sb.blocksPerGroup;
+    if (numGroups > blockSize / sizeof(struct Ext2GroupDesc)) {
+        kprintf("EXT2: Group descriptor table does not fit in one block\n");
+        return NULL;
+    }
+
+    uint32_t descTableBlock = 2;
     size_t descTableBytes = numGroups * sizeof(struct Ext2GroupDesc);
 
     groupDescs = (struct Ext2GroupDesc *)kMalloc(descTableBytes);
@@ -486,7 +496,7 @@ struct VfsNode *ext2Mount(uint8_t drive) {
         return NULL;
     }
 
-    struct Buffer *gb = bcacheGet(drive, descTableBlock);
+    struct Buffer *gb = bcacheGet(device, descTableBlock);
     if (!gb) {
         kprintf("EXT2: Failed to read group descriptor table block %d\n", descTableBlock);
         kFree(groupDescs);
