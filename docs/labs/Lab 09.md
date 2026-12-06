@@ -36,4 +36,4 @@ Suppose the sparse workload calls `fork()` immediately after touching three page
 
 **Submit** a table of resident-frame counts for both workloads and both policies, one annotated recoverable page fault, and the trace evidence that the invalid access terminated only the child.
 
-[Previous lab](<Lab 08.md>) · [Lab index](README.md)
+[Previous lab](<Lab 08.md>) · [Lab index](README.md) · [Next lab](<Lab 10.md>)

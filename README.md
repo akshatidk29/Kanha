@@ -65,13 +65,15 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 * `SYS_CHDIR`   : Change current process working directory.
 * `SYS_TIMER_TICKS`: Read the guest PIT tick count and nominal tick rate.
 * `SYS_ANON_RESERVE`, `SYS_ANON_RESIDENT`, and `SYS_ANON_RELEASE` reserve, measure, and release anonymous memory.
+* `SYS_PIPE` creates a 256-byte pipe and returns the read and write descriptors.
+* `SYS_DUP2` copies a descriptor into a specified slot for redirection.
 
 ### User Space
 * Custom C runtime startup passing `argc` and `argv` to `main(int argc, char **argv)`.
 * User-level library.
 * Standard file descriptor table per process.
 * Included binaries:
-  * `/bin/shell`: Interactive shell with argument parsing.
+  * `/bin/shell`: Interactive shell with argument parsing and two-command pipelines.
   * `/bin/ls`: Directory listing utility supporting path arguments.
   * `/bin/cat`: Print contents of a file to stdout.
   * `/bin/touch`: Create an empty file.
@@ -100,6 +102,8 @@ The [disappearing file exercise](docs/labs/Exercise.md) uses reproducible QEMU r
 [Lab 8](<docs/labs/Lab 08.md>) uses `lab-cache` to compare LRU and FIFO on the same requests and trace an ext2 read to ATA sectors.
 
 [Lab 9](<docs/labs/Lab 09.md>) uses `lab-vm` to compare eager and demand-zero allocation on the same anonymous region.
+
+[Lab 10](<docs/labs/Lab 10.md>) uses `lab-ipc` to trace blocking and wakeups in a two-command shell pipeline.
 
 ## Building and Running
 
