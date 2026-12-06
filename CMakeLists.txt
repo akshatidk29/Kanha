@@ -13,6 +13,13 @@ set(CMAKE_EXE_LINKER_FLAGS "-no-pie -nostdlib -Wl,-m,elf_i386 -Wl,-T,${CMAKE_SOU
 
 set(BUILD_DIR ${CMAKE_BINARY_DIR})
 option(KANHA_TEACHING "Build Kanha's QEMU teaching tools and kernel trace" OFF)
+set(KANHA_SCHEDULER "rr" CACHE STRING "Scheduler policy")
+set_property(CACHE KANHA_SCHEDULER PROPERTY STRINGS rr fcfs)
+set(schedulerPolicy_rr schedulerRoundRobin)
+set(schedulerPolicy_fcfs schedulerFcfs)
+if(NOT DEFINED schedulerPolicy_${KANHA_SCHEDULER})
+    message(FATAL_ERROR "Unknown Kanha scheduler '${KANHA_SCHEDULER}'")
+endif()
 
 set(USER_BIN_DIR "${BUILD_DIR}/bin")
 if(KANHA_TEACHING)
@@ -89,6 +96,7 @@ build_user_program(time)
 if(KANHA_TEACHING)
     build_user_program(fault)
     build_user_program(sleepdemo)
+    build_user_program(sched-compare)
 endif()
 
 if(KANHA_TEACHING)
@@ -146,6 +154,8 @@ add_executable(kernel.elf
     kernel/task/thread.c
     kernel/task/switch.asm
     kernel/task/scheduler.c
+    kernel/task/policy/roundRobin.c
+    kernel/task/policy/fcfs.c
     kernel/task/process.c
     kernel/syscall/switch.asm
     kernel/syscall/syscall.c
@@ -153,6 +163,8 @@ add_executable(kernel.elf
     kernel/fs/bcache.c
     kernel/fs/ext2.c
 )
+
+target_compile_definitions(kernel.elf PRIVATE KANHA_SCHEDULER_POLICY=${schedulerPolicy_${KANHA_SCHEDULER}})
 
 if(KANHA_TEACHING)
     target_sources(kernel.elf PRIVATE kernel/core/trace.c)
@@ -217,6 +229,13 @@ if(KANHA_TEACHING)
     )
     add_custom_target(lab-check
         COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/lab.py" check
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(lab-schedule
+        COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_schedule.py" "${KANHA_SCHEDULER}"
         DEPENDS kanha.img
         WORKING_DIRECTORY "${BUILD_DIR}"
         USES_TERMINAL

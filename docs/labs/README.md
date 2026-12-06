@@ -1,16 +1,17 @@
 # From boot sector to persistent file
 
-Kanha is a small 32-bit x86 teaching kernel. These five labs follow one QEMU guest from its BIOS boot sector through the launch of a user program and the storage of a file. You should be able to read C and be familiar with registers, virtual addresses, and basic command-line tools. The labs introduce the x86 details as needed.
+Kanha is a small 32-bit x86 teaching kernel. The first five labs follow one QEMU guest from its BIOS boot sector through the launch of a user program and the storage of a file. Lab 6 uses the same guest to compare two scheduling policies. You should be able to read C and be familiar with registers, virtual addresses, and basic command-line tools. The labs introduce the x86 details as needed.
 
 1. [Boot and paging](<Lab 01.md>) follows the BIOS handoff, protected mode, and the higher-half mapping.
 2. [Processes and system calls](<Lab 02.md>) follows the shell and a child running `cat`.
 3. [Process address spaces and page faults](<Lab 03.md>) compares the parent's and child's page tables and explains a user-mode fault.
 4. [Timer interrupts and scheduling](<Lab 04.md>) compares voluntary yielding with timer-driven preemption.
 5. [Persistent storage](<Lab 05.md>) follows an ext2 write, checks the disk image, and reads the file after reboot.
+6. [Compare scheduling policies](<Lab 06.md>) runs the same workload under round robin and first-come, first-served, then adds a policy using the shared interface.
 
 Start with Part A in each lab. Later parts use the same topics for code changes or investigations. The [instructor guide](<Instructor Guide.md>) has preparation steps, expected observations, and a scoring rubric.
 
-After the five labs, try the [disappearing file exercise](Exercise.md). The `lab-exercise` target generates QEMU recordings and disk images for the exercise. 
+After the five boot-to-disk labs, try the [disappearing file exercise](Exercise.md). The `lab-exercise` target generates QEMU recordings and disk images for the exercise.
 
 ## Setup
 

@@ -2,6 +2,8 @@
 
 Two runnable tasks can take turns because a task yields or because the timer gives the scheduler a chance to switch. Use the same two-process workload in both cases.
 
+Use the default round-robin build (`-DKANHA_SCHEDULER=rr`) for this lab.
+
 **Predict.** If both workers remove `yield()` and keep doing CPU work, can the child still run before the parent finishes its work? Does every timer interrupt reach the context switch?
 
 ## Part A · Compare yielding with preemption
@@ -36,30 +38,18 @@ Record the output and find the parent and child PIDs using the fork and reap rec
 
 ## Part B · Follow a timer-driven switch
 
-In [scheduler.c](../../kernel/task/scheduler.c), include `core/trace.h`. At the periodic timer decision, just before the `yield()` in the `tickCount % TIME_QUANTUM == 0` branch, record the tick and current thread. Leave the separate terminated-thread path unchanged.
-
-```c
-if (currentThread && currentThread->tid != 0)
-    LAB_TRACE("sched-quantum", "tick", tickCount, "tid", currentThread->tid);
-```
-
-In the same file, immediately before `switchContext`, add an event for switches between non-idle threads. At this point Kanha has already selected the next thread, so the automatically recorded PID belongs to the **incoming** process.
-
-```c
-if (prev->tid != 0 && next->tid != 0)
-    LAB_TRACE("sched-switch", "from-tid", prev->tid, "to-tid", next->tid);
-```
+In [scheduler.c](../../kernel/task/scheduler.c), locate the `sched-quantum` event at the periodic timer decision and the `sched-dispatch` event just before `switchContext`. The first event shows the running thread at the timer decision. The second shows the incoming thread. A `sched-ready` record can show the outgoing thread joining the end of the ready queue.
 
 Run the CPU-bound version again. Filter the trace to find the periodic decision and the observed handoff.
 
 ```sh
-awk '$2 ~ /^(sched-quantum|sched-switch|process-exit|process-reaped)$/' \
+awk '$2 ~ /^(sched-quantum|sched-ready|sched-dispatch|process-exit|process-reaped)$/' \
     build/labs/lab-trace.log
 ```
 
-Sketch one observed path from [the PIT interrupt handler](../../kernel/arch/x86/hardware/timer.c) through `schedulerTimer` and `yield` to [the assembly context switch](../../kernel/task/switch.asm). A quantum event marks a scheduling opportunity. A switch event records a selected handoff between non-idle threads. Idle handoffs are omitted, and a periodic decision can find no runnable successor. PID and TID identify different objects, even when their values happen to coincide.
+Sketch one observed path from [the PIT interrupt handler](../../kernel/arch/x86/hardware/timer.c) through `schedulerTimer` and `yield` to [the assembly context switch](../../kernel/task/switch.asm). A quantum event marks a scheduling opportunity and can occur when the current task has no runnable successor. A dispatch records a handoff, including handoffs to or from idle. Use TID 0 to identify the idle thread.
 
-**Stretch.** From [the scheduler header](../../kernel/task/scheduler.h), change `TIME_QUANTUM` from 100 to 25 and repeat the same CPU-bound workload. Predict the spacing between periodic decision opportunities in ticks. If the workload finishes before either worker is preempted, increase the same loop bound in both runs. Use the trace for event order and tick spacing rather than benchmarking host time.
+**Stretch.** In [the round-robin module](../../kernel/task/policy/roundRobin.c), change `TIME_QUANTUM` from 100 to 25 and repeat the same CPU-bound workload. Predict the spacing between periodic decision opportunities in ticks. If the workload finishes before either worker is preempted, increase the same loop bound in both runs. Use the trace to compare event order and tick spacing.
 
 ## Part C · Measure elapsed guest time
 

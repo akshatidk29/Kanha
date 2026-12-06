@@ -48,4 +48,4 @@ Add a cumulative cache-hit counter to `bcache.c`. Initialize it in `bcacheInitia
 
 **Submit** the path-to-inode-to-sector mapping, the observations before and after reboot and reset, and two trace rows supporting your explanation of the cache counter.
 
-[Previous lab](<Lab 04.md>) · [Lab index](README.md) · [Disappearing file exercise](Exercise.md)
+[Previous lab](<Lab 04.md>) · [Lab index](README.md) · [Next lab](<Lab 06.md>) · [Disappearing file exercise](Exercise.md)

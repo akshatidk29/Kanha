@@ -101,14 +101,14 @@ def expect_prompt(guest, selector, console):
             return clean.replace(b"\r", b"").decode(errors="replace").splitlines()
 
 
-def run_commands(root, logs, name, commands, socket=None):
+def run_commands(root, logs, name, commands, socket=None, qemu_args=()):
     trace = logs / f"{name}.trace"
     console_path = logs / f"{name}.console"
     with (
         console_path.open("wb") as console,
         (logs / f"{name}.qemu").open("wb") as errors,
         subprocess.Popen(
-            qemu_command(root, trace, "stdio", socket),
+            qemu_command(root, trace, "stdio", socket) + list(qemu_args),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
         ) as guest,
         selectors.DefaultSelector() as selector,

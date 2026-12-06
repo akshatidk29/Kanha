@@ -31,7 +31,7 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 <br>
 
 ### Tasking and Scheduling
-* **Preemptive Multitasking**: Round-robin scheduler along with timer interrupts.
+* **Scheduler policies**: Round robin with timer preemption by default, or non-preemptive first-come, first-served with `-DKANHA_SCHEDULER=fcfs`.
 * **Kernel Threads**: Primary execution units with private kernel stacks and cooperative/preemptive context switching.
 * **Process Model**: Each process contains an address space, PID, and a list of threads.
 * **POSIX Process Primitives**:
@@ -90,6 +90,8 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 The [five teaching labs](docs/labs/README.md) follow Kanha in QEMU from BIOS boot through processes, virtual memory, timer-driven scheduling, and ext2 persistence. They include an optional teaching build, GDB and trace exercises, and an [instructor guide](<docs/labs/Instructor Guide.md>).
 
 The [disappearing file exercise](docs/labs/Exercise.md) uses reproducible QEMU recordings and ext2 images to investigate two cases with the same shell error.
+
+[Lab 6](<docs/labs/Lab 06.md>) uses `lab-schedule` to run the same workload under both policies and measure response time and the sleeper's wait for the CPU.
 
 ## Building and Running
 
