@@ -140,6 +140,70 @@ static int parseArgs(char *cmd, char *argv[]) {
     return argc;
 }
 
+static void runCommand(char *argv[]) {
+    if (argv[0][0] == '/' || (argv[0][0] == '.' && argv[0][1] == '/')) {
+        exec(argv[0], argv);
+    } else {
+        char fullPath[MAX_CMD + sizeof("/bin/")];
+        strcpy(fullPath, "/bin/");
+        strcat(fullPath, argv[0]);
+        exec(fullPath, argv);
+    }
+    write(2, "Command not found: ", sizeof("Command not found: ") - 1);
+    write(2, argv[0], strlen(argv[0]));
+    write(2, "\n", 1);
+    exit(1);
+}
+
+static int shellBuiltin(const char *name) {
+    return strcmp(name, "exit") == 0 || strcmp(name, "pwd") == 0 ||
+           strcmp(name, "cd") == 0 || strcmp(name, "history") == 0;
+}
+
+static int forkStage(char *argv[], int ends[2], int output) {
+    int pid = fork();
+    if (pid == 0) {
+        int result = dup2(ends[output], output);
+        close(ends[0]);
+        close(ends[1]);
+        if (result != output)
+            exit(1);
+        runCommand(argv);
+    }
+    return pid;
+}
+
+static void runPipeline(char *left, char *right) {
+    char *leftArgs[MAX_ARGS];
+    char *rightArgs[MAX_ARGS];
+    if (!parseArgs(left, leftArgs) || !parseArgs(right, rightArgs)) {
+        puts("Pipeline needs two commands");
+        return;
+    }
+    if (shellBuiltin(leftArgs[0]) || shellBuiltin(rightArgs[0])) {
+        puts("Pipeline stages must be external commands");
+        return;
+    }
+
+    int ends[2];
+    if (pipe(ends) != 0) {
+        puts("Cannot open pipe");
+        return;
+    }
+
+    int writer = forkStage(leftArgs, ends, 1);
+    int reader = writer < 0 ? -1 : forkStage(rightArgs, ends, 0);
+    close(ends[0]);
+    close(ends[1]);
+
+    if (writer < 0 || reader < 0)
+        puts("Fork failed");
+    if (writer > 0)
+        waitpid(writer, NULL, 0);
+    if (reader > 0)
+        waitpid(reader, NULL, 0);
+}
+
 int main(void) {  
     char cwd[256];
     
@@ -171,6 +235,24 @@ int main(void) {
 
         // Save command to history
         historyAdd(input);
+
+        char *separator = NULL;
+        int pipes = 0;
+        for (char *c = input; *c; c++) {
+            if (*c == '|') {
+                separator = c;
+                pipes++;
+            }
+        }
+        if (pipes > 1) {
+            puts("Only one pipe is supported");
+            continue;
+        }
+        if (separator) {
+            *separator = '\0';
+            runPipeline(input, separator + 1);
+            continue;
+        }
 
         char *argv[MAX_ARGS];
         int argc = parseArgs(input, argv);
@@ -205,18 +287,7 @@ int main(void) {
         int id = fork();
 
         if (id == 0) {
-            if (argv[0][0] == '/' || (argv[0][0] == '.' && argv[0][1] == '/')) {
-                exec(argv[0], argv);
-            } else {
-                // search in /bin/
-                char fullPath[MAX_CMD];
-                strcpy(fullPath, "/bin/");
-                strcat(fullPath, argv[0]);
-                exec(fullPath, argv);
-            }
-
-            printf("Command not found: %s\n", argv[0]);
-            exit(1);
+            runCommand(argv);
         } else if (id > 0) {
             int status = 0;
             waitpid(id, &status, 0);

@@ -1,14 +1,11 @@
 #include "stdio.h"
 #include "ulib.h"
+#include "string.h"
 
 int main(int argc, char *argv[]) {
 
-    if (argc < 2) {
-        printf(COLOR_CYAN "Usage: cat <filename>\n" COLOR_RESET);
-        return 1;
-    }
-
-    int fd = open(argv[1], 0);
+    int fromFile = argc >= 2 && strcmp(argv[1], "-") != 0;
+    int fd = fromFile ? open(argv[1], O_RDONLY) : 0;
     if (fd < 0) {
         printf(COLOR_BRIGHT_RED "cat: cannot open %s\n" COLOR_RESET, argv[1]);
         return 1;
@@ -17,12 +14,15 @@ int main(int argc, char *argv[]) {
     char buffer[256];
     int bytesRead;
 
-    while ((bytesRead = read(fd, buffer, sizeof(buffer) - 1)) > 0) {
-        buffer[bytesRead] = '\0';
-        printf("%s", buffer);
+    while ((bytesRead = read(fd, buffer, sizeof(buffer))) > 0) {
+        if (write(1, buffer, (size_t)bytesRead) != bytesRead) {
+            bytesRead = -1;
+            break;
+        }
     }
 
-    close(fd);
-    return 0;
+    if (fromFile)
+        close(fd);
+    return bytesRead < 0;
 }
 
