@@ -25,6 +25,17 @@ set_property(CACHE KANHA_WORK_FS PROPERTY STRINGS ext2 ramfs)
 if(NOT KANHA_WORK_FS STREQUAL "ext2" AND NOT KANHA_WORK_FS STREQUAL "ramfs")
     message(FATAL_ERROR "Unknown Kanha /work filesystem '${KANHA_WORK_FS}'")
 endif()
+set(KANHA_CACHE_POLICY "lru" CACHE STRING "Block cache replacement policy")
+set_property(CACHE KANHA_CACHE_POLICY PROPERTY STRINGS lru fifo)
+set(cachePolicy_lru cacheLru)
+set(cachePolicy_fifo cacheFifo)
+if(NOT DEFINED cachePolicy_${KANHA_CACHE_POLICY})
+    message(FATAL_ERROR "Unknown Kanha cache policy '${KANHA_CACHE_POLICY}'")
+endif()
+option(KANHA_CACHE_DEMO "Run the Lab 8 cache workload before mounting ext2" OFF)
+if(KANHA_CACHE_DEMO AND NOT KANHA_TEACHING)
+    message(FATAL_ERROR "The cache demo requires KANHA_TEACHING")
+endif()
 
 set(USER_BIN_DIR "${BUILD_DIR}/bin")
 if(KANHA_TEACHING)
@@ -143,6 +154,7 @@ add_executable(kernel.elf
     kernel/drivers/stdin.c
     kernel/drivers/serial.c
     kernel/drivers/ata.c
+    kernel/drivers/ataBlock.c
     kernel/arch/x86/hardware/pic.c
     kernel/arch/x86/hardware/timer.c
     kernel/arch/x86/hardware/tss.c
@@ -166,13 +178,20 @@ add_executable(kernel.elf
     kernel/syscall/syscall.c
     kernel/fs/vfs.c
     kernel/fs/bcache.c
+    kernel/fs/cachePolicy.c
     kernel/fs/ext2.c
     kernel/fs/ramfs.c
 )
 
 target_compile_definitions(kernel.elf PRIVATE KANHA_SCHEDULER_POLICY=${schedulerPolicy_${KANHA_SCHEDULER}})
+target_compile_definitions(kernel.elf PRIVATE KANHA_CACHE_POLICY=${cachePolicy_${KANHA_CACHE_POLICY}})
 if(KANHA_WORK_FS STREQUAL "ramfs")
     target_compile_definitions(kernel.elf PRIVATE KANHA_WORK_RAMFS)
+endif()
+
+if(KANHA_CACHE_DEMO)
+    target_sources(kernel.elf PRIVATE kernel/fs/cacheDemo.c)
+    target_compile_definitions(kernel.elf PRIVATE KANHA_CACHE_DEMO)
 endif()
 
 if(KANHA_TEACHING)
@@ -259,6 +278,16 @@ if(KANHA_TEACHING)
     )
     add_custom_target(lab-exercise
         COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_exercise.py" "${CMAKE_SOURCE_DIR}"
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+endif()
+
+if(KANHA_CACHE_DEMO)
+    add_custom_target(lab-cache
+        COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_cache.py" "${KANHA_CACHE_POLICY}"
         DEPENDS kanha.img
         WORKING_DIRECTORY "${BUILD_DIR}"
         USES_TERMINAL

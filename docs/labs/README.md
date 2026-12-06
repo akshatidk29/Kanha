@@ -1,6 +1,6 @@
 # From boot sector to persistent file
 
-Kanha is a small 32-bit x86 teaching kernel. The first five labs follow one QEMU guest from its BIOS boot sector through the launch of a user program and the storage of a file. Labs 6 and 7 use the same guest to compare schedulers and filesystems. You should be able to read C and be familiar with registers, virtual addresses, and basic command-line tools. The labs introduce the x86 details as needed.
+Kanha is a small 32-bit x86 teaching kernel. The first five labs follow one QEMU guest from its BIOS boot sector through the launch of a user program and the storage of a file. Labs 6–8 use the same guest to compare schedulers, filesystems, and block-cache policies. You should be able to read C and be familiar with registers, virtual addresses, and basic command-line tools. The labs introduce the x86 details as needed.
 
 1. [Boot and paging](<Lab 01.md>) follows the BIOS handoff, protected mode, and the higher-half mapping.
 2. [Processes and system calls](<Lab 02.md>) follows the shell and a child running `cat`.
@@ -9,6 +9,7 @@ Kanha is a small 32-bit x86 teaching kernel. The first five labs follow one QEMU
 5. [Persistent storage](<Lab 05.md>) follows an ext2 write, checks the disk image, and reads the file after reboot.
 6. [Compare scheduling policies](<Lab 06.md>) runs the same workload under round robin and first-come, first-served, then adds a policy using the shared interface.
 7. [Compare ext2 and RAMFS](<Lab 07.md>) uses the same file commands under both backends and checks which bytes survive reboot.
+8. [Block devices and cache policies](<Lab 08.md>) replays the same block requests under LRU and FIFO and traces a cold and warm ext2 read.
 
 Start with Part A in each lab. Later parts use the same topics for code changes or investigations. The [instructor guide](<Instructor Guide.md>) has preparation steps, expected observations, and a scoring rubric.
 
