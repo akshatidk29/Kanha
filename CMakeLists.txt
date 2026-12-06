@@ -48,11 +48,19 @@ add_custom_command(
     COMMENT "Building user string.o"
 )
 
+add_custom_command(
+    OUTPUT ${BUILD_DIR}/userTimer.o
+    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/timer.c -o ${BUILD_DIR}/userTimer.o
+    DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/timer.c ${CMAKE_SOURCE_DIR}/user/lib/timer.h ${CMAKE_SOURCE_DIR}/kernel/syscall/syscallNum.h
+    COMMENT "Building user timer.o"
+)
+
 set(USER_COMMON_OBJS
     ${BUILD_DIR}/userCrt0.o
     ${BUILD_DIR}/userStdio.o
     ${BUILD_DIR}/userUlib.o
     ${BUILD_DIR}/userString.o
+    ${BUILD_DIR}/userTimer.o
 )
 
 macro(build_user_program name)
@@ -77,8 +85,10 @@ build_user_program(touch)
 build_user_program(clear)
 build_user_program(mkdir)
 build_user_program(writefile)
+build_user_program(time)
 if(KANHA_TEACHING)
     build_user_program(fault)
+    build_user_program(sleepdemo)
 endif()
 
 if(KANHA_TEACHING)

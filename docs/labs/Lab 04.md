@@ -61,6 +61,23 @@ Sketch one observed path from [the PIT interrupt handler](../../kernel/arch/x86/
 
 **Stretch.** From [the scheduler header](../../kernel/task/scheduler.h), change `TIME_QUANTUM` from 100 to 25 and repeat the same CPU-bound workload. Predict the spacing between periodic decision opportunities in ticks. If the workload finishes before either worker is preempted, increase the same loop bound in both runs. Use the trace for event order and tick spacing rather than benchmarking host time.
 
-**Submit** the two console runs, one annotated timer-to-switch sequence, and a short explanation of how you distinguished a voluntary yield, a periodic scheduling opportunity, and a context switch.
+## Part C · Measure elapsed guest time
+
+With QEMU stopped, save any traces or guest files you need, then run `lab-reset` and `lab-run` to install the timing programs. Predict what will change when you request 150 ms of sleep instead of 50 ms. Run these commands at the Kanha prompt.
+
+```text
+time sleepdemo 50
+time sleepdemo 150
+```
+
+`time` reports ticks from just before it forks until it has reaped the child. That interval includes loading the command, sleeping, waiting to run, and exiting. At the nominal PIT rate of 1000 Hz, one delivered tick represents about 1 ms of guest time. The result has tick granularity and can vary between runs. Compare guest ticks within the experiment.
+
+```sh
+awk '$2 ~ /^thread-(sleep|wake|resume)$/' build/labs/lab-trace.log
+```
+
+Match each set of records by `tid`. The `pid` on `thread-wake` belongs to the process interrupted by the timer. Subtract the sleep tick from the wake tick to measure the time until the task becomes runnable. Subtract the wake tick from the resume tick to measure how long it then waits for the CPU. Compare their sum with the elapsed ticks printed by `time` and explain where the other ticks can come from. The trace shows the low 32 bits of the guest clock. The [user timer library](../../user/lib/timer.h) reads the full 64-bit count through `SYS_TIMER_TICKS`.
+
+**Submit** the two console runs from Part A, one annotated timer-to-switch sequence from Part B, and the two timing results from Part C. Explain how you distinguished a voluntary yield, a periodic scheduling opportunity, and a context switch. For each timing result, identify when the task became runnable and when it ran again.
 
 [Previous lab](<Lab 03.md>) · [Lab index](README.md) · [Next lab](<Lab 05.md>)

@@ -62,6 +62,7 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 * `SYS_MKDIR`   : Create a new directory.
 * `SYS_GETCWD`  : Get current process working directory.
 * `SYS_CHDIR`   : Change current process working directory.
+* `SYS_TIMER_TICKS`: Read the guest PIT tick count and nominal tick rate.
 
 ### User Space
 * Custom C runtime startup passing `argc` and `argv` to `main(int argc, char **argv)`.
@@ -74,6 +75,7 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
   * `/bin/touch`: Create an empty file.
   * `/bin/mkdir`: Create a directory.
   * `/bin/writefile`: Write text arguments to a file.
+  * `/bin/time`: Run a command and report its elapsed guest ticks and exit status.
   * `/bin/hello`: Simple test binary.
   * `/bin/help`: Display available commands.
 
