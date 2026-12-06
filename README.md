@@ -22,7 +22,7 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 * **Physical Memory Manager (PMM)**: Bitmap allocator tracking available physical frames.
 * **Virtual Memory**: Two-level paging (Page Directory and Page Tables) providing private address spaces for each process.
 * **Kernel Heap**: Dynamic allocator (`kMalloc`, `kFree`) supporting block splitting and coalescing.
-* Will implement demand paging soon.
+* **Anonymous memory** uses one reservation of up to 64 pages per process. Eager allocation is the default. Select demand-zero with `-DKANHA_VM_POLICY=demand-zero`.
 
 <br>
 <p>
@@ -64,6 +64,7 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 * `SYS_GETCWD`  : Get current process working directory.
 * `SYS_CHDIR`   : Change current process working directory.
 * `SYS_TIMER_TICKS`: Read the guest PIT tick count and nominal tick rate.
+* `SYS_ANON_RESERVE`, `SYS_ANON_RESIDENT`, and `SYS_ANON_RELEASE` reserve, measure, and release anonymous memory.
 
 ### User Space
 * Custom C runtime startup passing `argc` and `argv` to `main(int argc, char **argv)`.
@@ -97,6 +98,8 @@ The [disappearing file exercise](docs/labs/Exercise.md) uses reproducible QEMU r
 [Lab 7](<docs/labs/Lab 07.md>) uses `lab-filesystem` to run the same file commands on ext2 and RAMFS and compare what survives reboot.
 
 [Lab 8](<docs/labs/Lab 08.md>) uses `lab-cache` to compare LRU and FIFO on the same requests and trace an ext2 read to ATA sectors.
+
+[Lab 9](<docs/labs/Lab 09.md>) uses `lab-vm` to compare eager and demand-zero allocation on the same anonymous region.
 
 ## Building and Running
 

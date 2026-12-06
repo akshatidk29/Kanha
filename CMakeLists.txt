@@ -13,6 +13,11 @@ set(CMAKE_EXE_LINKER_FLAGS "-no-pie -nostdlib -Wl,-m,elf_i386 -Wl,-T,${CMAKE_SOU
 
 set(BUILD_DIR ${CMAKE_BINARY_DIR})
 option(KANHA_TEACHING "Build Kanha's QEMU teaching tools and kernel trace" OFF)
+set(KANHA_VM_POLICY "eager" CACHE STRING "Anonymous memory allocation policy")
+set_property(CACHE KANHA_VM_POLICY PROPERTY STRINGS eager demand-zero)
+if(NOT KANHA_VM_POLICY STREQUAL "eager" AND NOT KANHA_VM_POLICY STREQUAL "demand-zero")
+    message(FATAL_ERROR "Unknown Kanha memory allocation policy '${KANHA_VM_POLICY}'")
+endif()
 set(KANHA_SCHEDULER "rr" CACHE STRING "Scheduler policy")
 set_property(CACHE KANHA_SCHEDULER PROPERTY STRINGS rr fcfs)
 set(schedulerPolicy_rr schedulerRoundRobin)
@@ -60,7 +65,7 @@ add_custom_command(
 add_custom_command(
     OUTPUT ${BUILD_DIR}/userUlib.o
     COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/ulib.c -o ${BUILD_DIR}/userUlib.o
-    DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/ulib.c ${CMAKE_SOURCE_DIR}/user/lib/ulib.h
+    DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/ulib.c ${CMAKE_SOURCE_DIR}/user/lib/ulib.h ${CMAKE_SOURCE_DIR}/kernel/syscall/syscallNum.h
     COMMENT "Building user ulib.o"
 )
 
@@ -113,6 +118,7 @@ if(KANHA_TEACHING)
     build_user_program(fault)
     build_user_program(sleepdemo)
     build_user_program(sched-compare)
+    build_user_program(vm-demo)
 endif()
 
 if(KANHA_TEACHING)
@@ -164,6 +170,7 @@ add_executable(kernel.elf
     kernel/arch/x86/interrupts/exception.c
     kernel/mm/paging.c
     kernel/mm/addressSpace.c
+    kernel/mm/anonymous.c
     kernel/mm/heap.c
     kernel/lib/kprintf.c
     kernel/lib/string.c
@@ -185,6 +192,9 @@ add_executable(kernel.elf
 
 target_compile_definitions(kernel.elf PRIVATE KANHA_SCHEDULER_POLICY=${schedulerPolicy_${KANHA_SCHEDULER}})
 target_compile_definitions(kernel.elf PRIVATE KANHA_CACHE_POLICY=${cachePolicy_${KANHA_CACHE_POLICY}})
+if(KANHA_VM_POLICY STREQUAL "demand-zero")
+    target_compile_definitions(kernel.elf PRIVATE KANHA_DEMAND_ZERO)
+endif()
 if(KANHA_WORK_FS STREQUAL "ramfs")
     target_compile_definitions(kernel.elf PRIVATE KANHA_WORK_RAMFS)
 endif()
@@ -271,6 +281,13 @@ if(KANHA_TEACHING)
     )
     add_custom_target(lab-filesystem
         COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_filesystem.py" "${KANHA_WORK_FS}" "${KANHA_SCHEDULER}"
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(lab-vm
+        COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_vm.py" "${KANHA_VM_POLICY}"
         DEPENDS kanha.img
         WORKING_DIRECTORY "${BUILD_DIR}"
         USES_TERMINAL

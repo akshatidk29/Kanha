@@ -36,4 +36,4 @@ Read [the block-device interface](../../kernel/drivers/blockDevice.h), [the ATA 
 
 **Submit** your predicted final three requests, the two measured summaries, and an annotated cold read and warm read for the same ext2 block.
 
-[Previous lab](<Lab 07.md>) · [Lab index](README.md)
+[Previous lab](<Lab 07.md>) · [Lab index](README.md) · [Next lab](<Lab 09.md>)
