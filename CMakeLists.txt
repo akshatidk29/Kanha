@@ -119,6 +119,7 @@ if(KANHA_TEACHING)
     build_user_program(sleepdemo)
     build_user_program(sched-compare)
     build_user_program(vm-demo)
+    build_user_program(pipe-demo)
 endif()
 
 if(KANHA_TEACHING)
@@ -184,6 +185,8 @@ add_executable(kernel.elf
     kernel/syscall/switch.asm
     kernel/syscall/syscall.c
     kernel/fs/vfs.c
+    kernel/fs/descriptor.c
+    kernel/fs/pipe.c
     kernel/fs/bcache.c
     kernel/fs/cachePolicy.c
     kernel/fs/ext2.c
@@ -288,6 +291,13 @@ if(KANHA_TEACHING)
     )
     add_custom_target(lab-vm
         COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_vm.py" "${KANHA_VM_POLICY}"
+        DEPENDS kanha.img
+        WORKING_DIRECTORY "${BUILD_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(lab-ipc
+        COMMAND python3 -B "${CMAKE_SOURCE_DIR}/tools/lab_ipc.py"
         DEPENDS kanha.img
         WORKING_DIRECTORY "${BUILD_DIR}"
         USES_TERMINAL
