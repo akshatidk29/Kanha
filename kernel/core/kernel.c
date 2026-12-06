@@ -73,11 +73,11 @@ void kernelMain(struct BootInfo *bootInfo){
     
     tssInitialize(0x10, currentEsp);
 
+    schedulerInitialize();
     picClearMask(0);          // Unmask Timer
     picClearMask(1);          // Unmask Keyboard
     picClearMask(4);          // Unmask Serial
     enableInterrupts();
-    schedulerInitialize();
 
     // Initialize ATA, Buffer Cache, and Mount ext2 root filesystem
     ataInitialize();

@@ -220,25 +220,6 @@ struct Process *processCreate(const uint8_t *code, uint32_t codeSize) {
         return NULL;
     }
 
-    // Detach from currentProcess if threadCreate attached it
-    struct Process *curr = currentProcess();
-    if (curr && curr != proc) {
-        if (curr->threadList == thread) {
-            curr->threadList = thread->procNext;
-        } else {
-            struct Thread *p = curr->threadList;
-            while (p && p->procNext != thread) {
-                p = p->procNext;
-            }
-            if (p) {
-                p->procNext = thread->procNext;
-            }
-        }
-        if (curr->threadCount > 0) {
-            curr->threadCount--;
-        }
-    }
-
     thread->process = proc;
     thread->procNext = NULL;
     proc->mainThread = thread;
@@ -247,7 +228,8 @@ struct Process *processCreate(const uint8_t *code, uint32_t codeSize) {
     proc->state = PROCESS_RUNNING;
 
     if (addProcess(proc) != 0) {
-        thread->state = THREAD_TERMINATED;
+        kFree(thread->kernelStack);
+        kFree(thread);
         pmmDeallocateFrame(stackPhys);
         freeUserCodePages(&proc->addressSpace);
         destroyAddressSpace(&proc->addressSpace);
@@ -255,6 +237,7 @@ struct Process *processCreate(const uint8_t *code, uint32_t codeSize) {
         return NULL;
     }
 
+    readyThreadsPush(thread);
     return proc;
 }
 
@@ -439,7 +422,7 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
     struct Thread *t = proc->threadList;
     while (t) {
         if (t != curr) {
-            t->state = THREAD_TERMINATED;
+            schedulerTerminateThread(t);
         }
         t = t->procNext;
     }
@@ -570,7 +553,7 @@ int processKill(int pid, int exitCode) {
 
     struct Thread *t = target->threadList;
     while (t) {
-        t->state = THREAD_TERMINATED;
+        schedulerTerminateThread(t);
         t = t->procNext;
     }
 
@@ -594,7 +577,7 @@ void processExit(int exitCode) {
     struct Thread *t = proc->threadList;
     while (t) {
         if (t != curr) {
-            t->state = THREAD_TERMINATED;
+            schedulerTerminateThread(t);
         }
         t = t->procNext;
     }

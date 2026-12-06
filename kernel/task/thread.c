@@ -49,14 +49,8 @@ struct Thread *threadCreate(void (*func)(void *), void *arg) {
     thread->sleepTime = 0;
     thread->kernelStack = stack;
     thread->schedNext = NULL;
-    thread->process = currentProcess();
-    if (thread->process) {
-        thread->procNext = thread->process->threadList;
-        thread->process->threadList = thread;
-        thread->process->threadCount++;
-    } else {
-        thread->procNext = NULL;
-    }
+    thread->process = NULL;
+    thread->procNext = NULL;
 
     uint32_t *top = (uint32_t *)((uint8_t *)stack + STACK_SIZE);
 
@@ -71,8 +65,6 @@ struct Thread *threadCreate(void (*func)(void *), void *arg) {
     *(--top) = 0x202;                        // EFLAGS (Interrupts Enabled)
 
     thread->stackPointer = top;
-    readyThreadsPush(thread);
-
     return thread;
 }
 
@@ -80,7 +72,7 @@ void threadExit(void) {
     disableInterrupts();
 
     struct Thread* currentThread = scheduledThread();
-    currentThread->state = THREAD_TERMINATED;
+    schedulerTerminateThread(currentThread);
 
     if (currentThread->process) {
         if (currentThread->process->threadCount > 0) {

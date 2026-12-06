@@ -3,11 +3,10 @@
 
 #include "task/thread.h"
 
-#define TIME_QUANTUM    100              // Time Quantum
-
-void schedulerTimer();
+void schedulerTimer(void);
 void schedulerInitialize(void);
 void readyThreadsPush(struct Thread *thread);
+void schedulerTerminateThread(struct Thread *thread);
 
 struct Thread *scheduledThread(void);
 
