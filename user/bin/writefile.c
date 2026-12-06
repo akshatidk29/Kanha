@@ -15,14 +15,15 @@ int main(int argc, char **argv) {
     }
 
     for (int i = 2; i < argc; i++) {
-        write(fd, argv[i], strlen(argv[i]));
-        if (i < argc - 1) {
-            write(fd, " ", 1);
+        size_t len = strlen(argv[i]);
+        const char *separator = i < argc - 1 ? " " : "\n";
+        if (write(fd, argv[i], len) != (int)len || write(fd, separator, 1) != 1) {
+            close(fd);
+            printf(COLOR_BRIGHT_RED "writefile: cannot write %s" COLOR_RESET "\n", argv[1]);
+            return 1;
         }
     }
-    write(fd, "\n", 1);
 
-    close(fd);
-    return 0;
+    return close(fd) != 0;
 }
 

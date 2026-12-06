@@ -122,7 +122,7 @@ static void freeUserCodePages(struct AddressSpace *as) {
     }
 }
 
-struct Process *processCreate(const uint8_t *code, uint32_t codeSize) {
+static struct Process *processCreate(const uint8_t *code, uint32_t codeSize) {
     if (!code || codeSize == 0 || codeSize > USER_CODE_PAGES * PAGE_SIZE) {
         return NULL;
     }
@@ -238,6 +238,26 @@ struct Process *processCreate(const uint8_t *code, uint32_t codeSize) {
     }
 
     readyThreadsPush(thread);
+    return proc;
+}
+
+struct Process *processSpawn(const char *path) {
+    struct VfsNode *node = vfsOpen(path);
+    if (!node || node->type != REGULAR)
+        return NULL;
+
+    uint32_t size = node->size;
+    if (size == 0 || size > USER_CODE_PAGES * PAGE_SIZE)
+        return NULL;
+
+    uint8_t *code = kMalloc(size);
+    if (!code)
+        return NULL;
+
+    struct Process *proc = NULL;
+    if (vfsRead(node, 0, code, size) == (int)size)
+        proc = processCreate(code, size);
+    kFree(code);
     return proc;
 }
 

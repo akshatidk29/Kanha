@@ -10,10 +10,12 @@ enum Type{
 };
 
 struct VfsNode;
-extern struct VfsNode *vfsRoot;
 
-typedef int (*VfsReadFunc)(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
-typedef int (*VfsWriteFunc)(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
+struct VfsOps {
+    int (*read)(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
+    int (*write)(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
+    struct VfsNode *(*create)(struct VfsNode *dir, const char *name, enum Type type);
+};
 
 struct VfsNode {
 
@@ -26,18 +28,20 @@ struct VfsNode {
     uint32_t numChild;
     struct VfsNode *firstChild;
     struct VfsNode *nextSibling;
+    struct VfsNode *mountedRoot;
 
-    VfsReadFunc    read;
-    VfsWriteFunc   write;
-
+    const struct VfsOps *ops;
     void *deviceData;
 };
 
 
+int vfsSetRoot(struct VfsNode *root);
+int vfsMountAt(struct VfsNode *dir, struct VfsNode *root);
+void vfsLinkChild(struct VfsNode *dir, struct VfsNode *child);
 int vfsResolvePath(const char *inPath, char *outPath, size_t maxLen);
 
 struct VfsNode* vfsOpen(const char* path);
-struct VfsNode* vfsCreate(const char* path, uint32_t mode);
+struct VfsNode* vfsCreate(const char* path, enum Type type);
 
 int vfsRead(struct VfsNode* node,  uint32_t offset, uint8_t* buffer, size_t size);
 int vfsWrite(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);

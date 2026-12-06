@@ -16,7 +16,17 @@ static uint32_t numGroups = 0;
 
 static struct VfsNode ext2RootDir;
 
-int ext2ReadInode(uint32_t inodeNum, struct Ext2Inode *outInode) {
+static int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
+static int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
+static struct VfsNode *ext2Create(struct VfsNode *dir, const char *name, enum Type type);
+
+static const struct VfsOps ext2Ops = {
+    .read = ext2Read,
+    .write = ext2Write,
+    .create = ext2Create,
+};
+
+static int ext2ReadInode(uint32_t inodeNum, struct Ext2Inode *outInode) {
     if (!outInode || inodeNum == 0) 
         return -1;
 
@@ -39,7 +49,7 @@ int ext2ReadInode(uint32_t inodeNum, struct Ext2Inode *outInode) {
     return 0;
 }
 
-int ext2WriteInode(uint32_t inodeNum, const struct Ext2Inode *inInode) {
+static int ext2WriteInode(uint32_t inodeNum, const struct Ext2Inode *inInode) {
     if (!inInode || inodeNum == 0) 
         return -1;
 
@@ -77,7 +87,7 @@ static void ext2SyncMetadata(void) {
     }
 }
 
-uint32_t ext2AllocBlock(void) {
+static uint32_t ext2AllocBlock(void) {
     for (uint32_t g = 0; g < numGroups; g++) {
         if (groupDescs[g].freeBlocksCount == 0)
             continue;
@@ -115,7 +125,7 @@ uint32_t ext2AllocBlock(void) {
     return 0;
 }
 
-uint32_t ext2AllocInode(void) {
+static uint32_t ext2AllocInode(void) {
     for (uint32_t g = 0; g < numGroups; g++) {
         if (groupDescs[g].freeInodesCount == 0)
             continue;
@@ -152,7 +162,7 @@ uint32_t ext2AllocInode(void) {
     return 0;
 }
 
-int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size) {
+static int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size) {
     if (!node || !buffer)
         return -1;
 
@@ -215,7 +225,7 @@ int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size
     return (int)totalRead;
 }
 
-int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size) {
+static int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size) {
     if (!node || !buffer || size == 0)
         return 0;
 
@@ -266,18 +276,8 @@ int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t siz
     return (int)totalWritten;
 }
 
-struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, uint32_t mode) {
-    if (!parentDir || !name || name[0] == '\0')
-        return NULL;
-
+static struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, enum Type type) {
     size_t nameLen = strlen(name);
-    if (nameLen > 63)
-        return NULL;
-
-    for (struct VfsNode *c = parentDir->firstChild; c != NULL; c = c->nextSibling) {
-        if (strcmp(c->name, name) == 0)
-            return c;
-    }
 
     uint32_t parentInodeNum = (uint32_t)parentDir->deviceData;
     struct Ext2Inode parentInode;
@@ -290,12 +290,12 @@ struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, uint32_t
 
     struct Ext2Inode newInode;
     memset(&newInode, 0, sizeof(newInode));
-    newInode.mode = (uint16_t)mode;
+    newInode.mode = type == DIR ? EXT2_S_IFDIR : EXT2_S_IFREG;
     newInode.size = 0;
     newInode.linksCount = 1;
     newInode.blocks = 0;
 
-    if (mode & EXT2_S_IFDIR) {
+    if (type == DIR) {
 
         uint32_t dirBlock = ext2AllocBlock();
         if (dirBlock == 0)
@@ -332,7 +332,7 @@ struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, uint32_t
 
     ext2WriteInode(newInodeNum, &newInode);
 
-    uint8_t fileType = (mode & EXT2_S_IFDIR) ? EXT2_FT_DIR : EXT2_FT_REG_FILE;
+    uint8_t fileType = type == DIR ? EXT2_FT_DIR : EXT2_FT_REG_FILE;
     uint16_t neededLen = (uint16_t)((8 + nameLen + 3) & ~3);
 
     uint32_t pDirBlock = parentInode.blockPointers[0];
@@ -387,22 +387,10 @@ struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, uint32_t
     memset(child, 0, sizeof(struct VfsNode));
     strncpy(child->name, name, sizeof(child->name) - 1);
     child->size = newInode.size;
-    child->type = (mode & EXT2_S_IFDIR) ? DIR : REGULAR;
-    child->read = ext2Read;
-    child->write = ext2Write;
+    child->type = type;
+    child->ops = &ext2Ops;
     child->deviceData = (void *)newInodeNum;
-    child->parent = parentDir;
-
-    struct VfsNode *lastChild = parentDir->firstChild;
-    while (lastChild && lastChild->nextSibling)
-        lastChild = lastChild->nextSibling;
-
-    if (!lastChild) {
-        parentDir->firstChild = child;
-    } else {
-        lastChild->nextSibling = child;
-    }
-    parentDir->numChild++;
+    vfsLinkChild(parentDir, child);
 
     return child;
 }
@@ -447,8 +435,7 @@ static void ext2PopulateDirectory(struct VfsNode *dirNode, uint32_t dirInodeNum)
                         strncpy(child->name, name, sizeof(child->name) - 1);
                         child->size = childInode.size;
                         child->type = (childInode.mode & EXT2_S_IFDIR) ? DIR : REGULAR;
-                        child->read = ext2Read;
-                        child->write = ext2Write;
+                        child->ops = &ext2Ops;
                         child->deviceData = (void *)entry->inode;
                         child->parent = dirNode;
 
@@ -474,17 +461,17 @@ static void ext2PopulateDirectory(struct VfsNode *dirNode, uint32_t dirInodeNum)
     kFree(dirData);
 }
 
-int ext2Mount(uint8_t drive) {
+struct VfsNode *ext2Mount(uint8_t drive) {
     ext2Drive = drive;
 
     if (bcacheReadBlock(drive, 1, &sb) != 0) {
         kprintf("EXT2: Failed to read superblock from drive %d\n", drive);
-        return -1;
+        return NULL;
     }
 
     if (sb.magic != EXT2_MAGIC) {
         kprintf("EXT2: Invalid magic 0x%x (expected 0x%x)\n", sb.magic, EXT2_MAGIC);
-        return -1;
+        return NULL;
     }
 
     blockSize = 1024 << sb.logBlockSize;
@@ -496,7 +483,7 @@ int ext2Mount(uint8_t drive) {
     groupDescs = (struct Ext2GroupDesc *)kMalloc(descTableBytes);
     if (!groupDescs) {
         kprintf("EXT2: Failed to allocate memory for group descriptors\n");
-        return -1;
+        return NULL;
     }
 
     struct Buffer *gb = bcacheGet(drive, descTableBlock);
@@ -504,7 +491,7 @@ int ext2Mount(uint8_t drive) {
         kprintf("EXT2: Failed to read group descriptor table block %d\n", descTableBlock);
         kFree(groupDescs);
         groupDescs = NULL;
-        return -1;
+        return NULL;
     }
     memcpy(groupDescs, gb->data, descTableBytes);
     bcacheRelease(gb);
@@ -513,12 +500,10 @@ int ext2Mount(uint8_t drive) {
     strcpy(ext2RootDir.name, "/");
     ext2RootDir.type = DIR;
     ext2RootDir.parent = NULL;
+    ext2RootDir.ops = &ext2Ops;
     ext2RootDir.deviceData = (void *)2;
-
-    vfsRoot = &ext2RootDir;
 
     ext2PopulateDirectory(&ext2RootDir, 2);
 
-    // kprintf("EXT2: Mounted as root filesystem (/)\n");
-    return 0;
+    return &ext2RootDir;
 }

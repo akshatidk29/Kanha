@@ -9,6 +9,7 @@ if not os.path.exists(disk_image):
     subprocess.run(["mke2fs", "-b", "1024", "-I", "128", "-F", "-O", "none", "-m", "0", disk_image, "32M"], check=True)
 
 subprocess.run(["debugfs", "-w", "-R", "mkdir bin", disk_image], capture_output=True)
+subprocess.run(["debugfs", "-w", "-R", "mkdir work", disk_image], capture_output=True)
 
 for f in sorted(os.listdir(bin_dir)):
     src = os.path.join(bin_dir, f)

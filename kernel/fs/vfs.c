@@ -4,10 +4,38 @@
 #include "fs/vfs.h"
 #include "core/trace.h"
 #include "lib/string.h"
-#include "lib/kprintf.h"
+#include "task/lock.h"
 #include "task/process.h"
 
-struct VfsNode *vfsRoot = NULL;
+static struct VfsNode *vfsRoot;
+static struct SpinLock createLock;
+
+int vfsSetRoot(struct VfsNode *root) {
+    if (vfsRoot || !root || root->type != DIR || !root->ops)
+        return -1;
+    vfsRoot = root;
+    spinLockInit(&createLock);
+    return 0;
+}
+
+// Mounts are installed during boot
+int vfsMountAt(struct VfsNode *dir, struct VfsNode *root) {
+    if (!dir || dir->type != DIR || dir == vfsRoot || dir->mountedRoot ||
+        !root || root == dir || root == vfsRoot || root->type != DIR || !root->ops || root->parent)
+        return -1;
+    root->parent = dir->parent;
+    dir->mountedRoot = root;
+    return 0;
+}
+
+void vfsLinkChild(struct VfsNode *dir, struct VfsNode *child) {
+    struct VfsNode **link = &dir->firstChild;
+    while (*link)
+        link = &(*link)->nextSibling;
+    child->parent = dir;
+    *link = child;
+    dir->numChild++;
+}
 
 int vfsResolvePath(const char *inPath, char *outPath, size_t maxLen) {
     if (!inPath || !outPath || maxLen == 0)
@@ -40,6 +68,8 @@ int vfsResolvePath(const char *inPath, char *outPath, size_t maxLen) {
         size_t tlen = 0;
         while (*p != '/' && *p != '\0' && tlen < sizeof(token) - 1)
             token[tlen++] = *p++;
+        if (*p != '/' && *p != '\0')
+            return -1;
 
         token[tlen] = '\0';
 
@@ -60,17 +90,14 @@ int vfsResolvePath(const char *inPath, char *outPath, size_t maxLen) {
             }
         } else {
             size_t rlen = strlen(resolved);
-            if (rlen == 1 && resolved[0] == '/') {
-                if (rlen + tlen < sizeof(resolved)) {
-                    strcat(resolved, token);
-                }
-            } else {
-                if (rlen + 1 + tlen < sizeof(resolved)) {
-                    resolved[rlen] = '/';
-                    resolved[rlen + 1] = '\0';
-                    strcat(resolved, token);
-                }
+            size_t separator = rlen != 1 || resolved[0] != '/';
+            if (rlen + separator + tlen >= sizeof(resolved))
+                return -1;
+            if (separator) {
+                resolved[rlen++] = '/';
+                resolved[rlen] = '\0';
             }
+            strcat(resolved, token);
         }
     }
 
@@ -78,8 +105,9 @@ int vfsResolvePath(const char *inPath, char *outPath, size_t maxLen) {
         strcpy(resolved, "/");
     }
 
-    strncpy(outPath, resolved, maxLen - 1);
-    outPath[maxLen - 1] = '\0';
+    if (strlen(resolved) >= maxLen)
+        return -1;
+    strcpy(outPath, resolved);
     return 0;
 }
 
@@ -122,9 +150,7 @@ struct VfsNode* vfsOpen(const char* path){
     return currentNode;
 }
 
-struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, uint32_t mode);
-
-struct VfsNode* vfsCreate(const char* path, uint32_t mode){
+struct VfsNode* vfsCreate(const char* path, enum Type type){
     if(!path || !vfsRoot)
         return NULL;
 
@@ -132,9 +158,8 @@ struct VfsNode* vfsCreate(const char* path, uint32_t mode){
     if (vfsResolvePath(path, resolvedPath, sizeof(resolvedPath)) != 0)
         return NULL;
 
-    struct VfsNode *existing = vfsOpen(resolvedPath);
-    if(existing)
-        return existing;
+    if (strcmp(resolvedPath, "/") == 0)
+        return type == DIR ? vfsRoot : NULL;
 
     char parentPath[128];
     const char *lastSlash = NULL;
@@ -157,26 +182,33 @@ struct VfsNode* vfsCreate(const char* path, uint32_t mode){
     }
 
     struct VfsNode *parentDir = vfsOpen(parentPath);
-    if (!parentDir || parentDir->type != DIR)
+    if (!parentDir || parentDir->type != DIR || !fileName[0])
         return NULL;
 
-    return ext2Create(parentDir, fileName, mode);
+    spinLockAcquire(&createLock);
+    struct VfsNode *child = vfsFindDir(parentDir, fileName);
+    if (!child && parentDir->ops && parentDir->ops->create) {
+        child = parentDir->ops->create(parentDir, fileName, type);
+        LAB_TRACE("vfs-create", "type", type, "ok", child != NULL);
+    }
+    spinLockRelease(&createLock);
+    return child && child->type == type ? child : NULL;
 }
 
 int vfsRead(struct VfsNode* node,  uint32_t offset, uint8_t* buffer, size_t size){
-    if(!node || !node->read)
+    if(!node || node->type != REGULAR || !node->ops || !node->ops->read)
         return -1;
 
     LAB_TRACE("vfs-read", "offset", offset, "requested", size);
-    return node->read(node, offset, buffer, size);
+    return node->ops->read(node, offset, buffer, size);
 }
 
 int vfsWrite(struct VfsNode* node,  uint32_t offset, uint8_t* buffer, size_t size){
-    if(!node || !node->write)
+    if(!node || node->type != REGULAR || !node->ops || !node->ops->write)
         return -1;
 
     LAB_TRACE("vfs-write", "offset", offset, "requested", size);
-    return node->write(node, offset, buffer, size);
+    return node->ops->write(node, offset, buffer, size);
 }
 
 
@@ -200,7 +232,7 @@ struct VfsNode* vfsFindDir(struct VfsNode* dir, const char* name){
 
     for(struct VfsNode *c = dir->firstChild; c != NULL; c = c->nextSibling){
         if(strcmp(c->name, name) == 0)
-            return c;
+            return c->mountedRoot ? c->mountedRoot : c;
     }
 
     return NULL;

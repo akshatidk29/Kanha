@@ -9,7 +9,6 @@
 #include "task/process.h"
 #include "task/scheduler.h"
 #include "fs/vfs.h"
-#include "fs/ext2.h"
 #include "lib/string.h"
 
 static int sysOpen(const char *path, int flags) {
@@ -37,7 +36,7 @@ static int sysOpen(const char *path, int flags) {
     struct VfsNode *node = vfsOpen(path);
     if (!node) {
         if (flags & 0x0040) { // O_CREAT
-            node = vfsCreate(path, EXT2_S_IFREG);
+            node = vfsCreate(path, REGULAR);
         }
     }
 
@@ -162,7 +161,7 @@ static int sysChDir(const char* path){
 static int sysMkdir(const char *path) {
     if (!path)
         return -1;
-    struct VfsNode *node = vfsCreate(path, EXT2_S_IFDIR);
+    struct VfsNode *node = vfsCreate(path, DIR);
     return (node != NULL) ? 0 : -1;
 }
 
@@ -170,13 +169,14 @@ static int sysReadDir(const char* path, char* buf, uint32_t maxLen){
 
     struct VfsNode* node = vfsOpen(path);
 
-    if (!node || node->type != DIR || !buf || maxLen == 0)
+    if (!node || node->type != DIR || !buf || maxLen < 2)
         return -1;
     
     uint32_t offset = 0;
     uint32_t count = 0;
 
-    for (struct VfsNode *entry = node->firstChild; entry != NULL; entry = entry->nextSibling) {
+    struct VfsNode *entry;
+    while ((entry = vfsReadDir(node, count)) != NULL) {
         size_t nlen = strlen(entry->name);
         if (offset + nlen + 2 >= maxLen)
             break;
@@ -194,10 +194,7 @@ static int sysReadDir(const char* path, char* buf, uint32_t maxLen){
 
 
 static int sysSpawn(const char* path){
-    struct VfsNode* node = vfsOpen(path);
-    if(!node || node->type != REGULAR)
-        return -1;
-    struct Process* proc = processCreate(node->deviceData, node->size);
+    struct Process *proc = processSpawn(path);
     return proc ? proc->pid : -1;
 }
 

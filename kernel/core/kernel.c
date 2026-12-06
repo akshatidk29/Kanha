@@ -22,6 +22,7 @@
 #include "drivers/ata.h"
 #include "fs/bcache.h"
 #include "fs/ext2.h"
+#include "fs/ramfs.h"
 #include "lib/string.h"
 #include "core/trace.h"
 
@@ -47,6 +48,21 @@ void kernelPanic(char* msg){
     while(1){
         __asm__ volatile("hlt");
     }
+}
+
+static void mountWork(void) {
+    struct VfsNode *work = vfsCreate("/work", DIR);
+#ifdef KANHA_WORK_RAMFS
+    if (!work || vfsMountAt(work, ramfsMount()) != 0)
+        kernelPanic("Cannot mount RAMFS at /work\n");
+    LAB_TRACE("work-mounted", "backend", 1, "persistent", 0);
+#else
+    if (!work) {
+        kprintf("Cannot prepare /work\n");
+        return;
+    }
+    LAB_TRACE("work-mounted", "backend", 0, "persistent", 1);
+#endif
 }
 
 void kernelMain(struct BootInfo *bootInfo){
@@ -82,24 +98,13 @@ void kernelMain(struct BootInfo *bootInfo){
     // Initialize ATA, Buffer Cache, and Mount ext2 root filesystem
     ataInitialize();
     bcacheInitialize();
-    if (ext2Mount(ATA_DRIVE_SLAVE) != 0)
+    if (vfsSetRoot(ext2Mount(ATA_DRIVE_SLAVE)) != 0)
         kernelPanic("Root filesystem mount failed\n");
     LAB_TRACE("root-mounted", "drive", ATA_DRIVE_SLAVE, "inode", 2);
+    mountWork();
 
     // Launch Shell
-    struct VfsNode *shell = vfsOpen("/bin/shell");
-    if (!shell)
-        kernelPanic("Cannot open /bin/shell\n");
-
-    uint8_t *code = kMalloc(shell->size);
-    if (!code)
-        kernelPanic("Cannot allocate memory for /bin/shell\n");
-
-    struct Process *shellProcess = NULL;
-    if (vfsRead(shell, 0, code, shell->size) == (int)shell->size)
-        shellProcess = processCreate(code, shell->size);
-    kFree(code);
-    if (!shellProcess)
+    if (!processSpawn("/bin/shell"))
         kernelPanic("Cannot load /bin/shell\n");
 
     while (1) {

@@ -95,27 +95,6 @@ struct Ext2DirEntry {
 
 
 
-int ext2Mount(uint8_t drive);
-
-// Read inode
-int ext2ReadInode(uint32_t inodeNum, struct Ext2Inode *outInode);
-
-// Write inode
-int ext2WriteInode(uint32_t inodeNum, const struct Ext2Inode *inInode);
-
-// Allocate free block
-uint32_t ext2AllocBlock(void);
-
-// Allocate free inode
-uint32_t ext2AllocInode(void);
-
-// Create new file or directory
-struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, uint32_t mode);
-
-// Read from file
-int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
-
-// Write to file
-int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
+struct VfsNode *ext2Mount(uint8_t drive);
 
 #endif

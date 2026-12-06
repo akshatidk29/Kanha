@@ -44,4 +44,4 @@ Declare your policy in `policy.h`, give it ID 2, and add its source and `schedul
 
 **Submit** your prediction, the two built-in policy summaries, and annotated trace records that explain a difference in CPU-B response and sleeper wait. Include the priority policy and one trace excerpt if you complete Part C.
 
-[Previous lab](<Lab 05.md>) · [Lab index](README.md)
+[Previous lab](<Lab 05.md>) · [Lab index](README.md) · [Next lab](<Lab 07.md>)
