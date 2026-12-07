@@ -204,11 +204,18 @@ def check():
         first_boot = run_commands(
             root, logs, "first-boot",
             [("writefile /note kanha-lab", None), ("cat /note", "kanha-lab"),
-             ("fault", None), ("pwd", "/")],
+             ("fault", None), ("pwd", "/"),
+             ("touch /empty-program", None), ("/empty-program", "Command not found: /empty-program"),
+             ("writefile /replace abcdef", None), ("writefile /replace x", None),
+             ("cat /replace/../note", "cat: cannot open /replace/../note")],
             temporary / "gdb.sock",
         )
         check_trace(first_boot)
-        run_commands(root, logs, "same-disk", [("cat /note", "kanha-lab")])
+        run_commands(root, logs, "same-disk", [("cat /note", "kanha-lab"), ("cat /replace", "x")])
+        contents = subprocess.check_output(["debugfs", "-R", "cat /replace", root],
+                                           stderr=subprocess.DEVNULL, timeout=10)
+        if contents != b"x\n":
+            raise RuntimeError("A shorter replacement did not survive reboot with the correct size")
         shutil.copyfile(SEED, root)
         run_commands(root, logs, "fresh-disk", [("cat /note", "cat: cannot open /note")])
     print("Passed boot checkpoints, trace, user fault recovery, and disk persistence checks.")

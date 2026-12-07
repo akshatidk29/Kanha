@@ -2,40 +2,48 @@ name: CMake CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, research]
   pull_request:
-    branches: [main]
-
-env:
-  BUILD_TYPE: Release
+    branches: [main, research]
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: default
+            scheduler: rr
+            filesystem: ext2
+            cache: lru
+            memory: eager
+          - profile: alternate
+            scheduler: fcfs
+            filesystem: ramfs
+            cache: fifo
+            memory: demand-zero
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Dependencies
+      - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y nasm gcc-multilib binutils cmake e2fsprogs qemu-system-x86 gdb
 
-      - name: Configure CMake
-        run: >
-          cmake
-          -S .
-          -B build
-          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+      - name: Build the normal guest
+        if: matrix.profile == 'default'
+        run: |
+          cmake -S . -B build/normal -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/normal --parallel
 
-      - name: Build
-        run: >
-          cmake
-          --build build
-          --config ${{ env.BUILD_TYPE }}
-          --parallel
+      - name: Configure the teaching guest
+        run: >-
+          cmake -S . -B build/labs -DKANHA_TEACHING=ON -DKANHA_CACHE_DEMO=ON
+          -DKANHA_SCHEDULER=${{ matrix.scheduler }} -DKANHA_WORK_FS=${{ matrix.filesystem }}
+          -DKANHA_CACHE_POLICY=${{ matrix.cache }} -DKANHA_VM_POLICY=${{ matrix.memory }}
 
-      - name: Configure the teaching build
-        run: cmake -S . -B build/labs -DKANHA_TEACHING=ON
-
-      - name: Check the boot-to-disk labs
-        run: cmake --build build/labs --parallel --target lab-check
+      - name: Check the teaching workload
+        run: >-
+          cmake --build build/labs --parallel --target
+          lab-check lab-vm lab-schedule lab-ipc lab-filesystem lab-cache lab-exercise

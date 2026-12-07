@@ -45,6 +45,10 @@ def check_workloads(events, policy, console):
             raise RuntimeError(f"Unexpected mapping order or fault codes for {mode}")
         if f"vm-demo: touched {len(touched)}, resident after access {resident}" not in lines:
             raise RuntimeError(f"Unexpected console result for {mode}")
+        releases = [fields for name, fields in events[index + 1:]
+                    if name == "anon-release" and fields["pid"] == pid]
+        if len(releases) != 1 or (int(releases[0]["resident"]), int(releases[0]["freed"])) != (resident, resident):
+            raise RuntimeError(f"The physical allocator did not recover all {resident} frames for {mode}")
         results.append(f"{mode}: {reserved} frames at reservation, {resident} after access, {len(faults)} recovered faults")
 
     if lines.count("vm-demo: resident after release 0") != len(WORKLOADS):
@@ -62,7 +66,7 @@ def check_boundary(events):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Record the Lab 9 virtual memory workloads")
+    parser = argparse.ArgumentParser(description="Record the Lab 4 virtual memory workloads")
     parser.add_argument("policy", choices=("eager", "demand-zero"))
     policy = parser.parse_args().policy
     logs = Path("lab-vm")
@@ -77,12 +81,16 @@ def main():
             trace = run_commands(root, logs, "memory", [
                 ("vm-demo sparse", "vm-demo: resident after release 0"),
                 ("vm-demo full", "vm-demo: resident after release 0"),
+                ("vm-demo inherit", f"vm-demo: parent resident {4 if policy == 'eager' else 2}, page 0 = 11"),
                 ("vm-demo outside", "vm-demo: reading beyond the reserved page"),
                 ("pwd", "/"),
             ])
         console = ANSI.sub(b"", (logs / "memory.console").read_bytes()).decode()
         events = read_trace(trace)
         reports = check_workloads(events, policy, console)
+        expected_child = "4 -> 4" if policy == "eager" else "2 -> 3"
+        if f"vm-demo: child resident {expected_child}, page 0 = 99" not in console.splitlines():
+            raise RuntimeError("The fork exercise did not preserve private page contents")
         boundary = check_boundary(events)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"lab-vm: {error}\nSee {logs.resolve()}\n")
