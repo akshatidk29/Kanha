@@ -1,0 +1,229 @@
+Selected excerpts from live runs. Headings were added when laying out the captures.
+
+Boot and higher-half paging
+===========================
+
+GDB checkpoints
+boot-sector pc=0x7c00 cr0=0x10
+protected-mode pc=0x10000 cs=0x8 cr0=0x11 e820-count=6 e820-address=0x7000
+higher-half pc=0xc0012000 cr0=0x80000011 cr3=0x11000 pde0=0xa3 pde768=0x83
+kernel-entry pc=0xc0012106 pde0=0 pde768=0xe3 boot-info=0xc0007400
+Boot checkpoints passed
+
+Processes and system calls
+==========================
+
+Guest console
+Teaching OS:/$ cat /missing
+cat: cannot open /missing
+Teaching OS:/$ writefile /demo trace-evidence
+Teaching OS:/$ cat /demo
+trace-evidence
+
+Kernel trace excerpt
+303 syscall-return pid=2 number=9 result=0
+305 syscall-return pid=2 number=11 result=4294967295
+308 process-reaped pid=1 child=2 status=1
+443 syscall-return pid=4 number=9 result=0
+445 syscall-return pid=4 number=11 result=3
+460 process-reaped pid=1 child=4 status=0
+
+User page fault and recovery
+============================
+
+Guest console
+Teaching OS:/$ fault
+Process 2: user page fault at 0x0 (error 0x4)
+Teaching OS:/$ pwd
+/
+
+Kernel trace excerpt
+300 user-page-fault pid=2 address=0 error=4
+303 process-reaped pid=1 child=2 status=139
+
+Eager and demand-zero allocation
+================================
+
+Eager
+Teaching OS:/$ vm-demo sparse
+vm-demo: resident after reserve 16
+vm-demo: touched 3, resident after access 16
+vm-demo: resident after release 0
+Teaching OS:/$ vm-demo full
+vm-demo: resident after reserve 16
+vm-demo: touched 16, resident after access 16
+vm-demo: resident after release 0
+Teaching OS:/$ vm-demo inherit
+vm-demo: child resident 4 -> 4, page 0 = 99
+vm-demo: parent resident 4, page 0 = 11
+
+Demand-zero
+Teaching OS:/$ vm-demo sparse
+vm-demo: resident after reserve 0
+vm-demo: touched 3, resident after access 3
+vm-demo: resident after release 0
+Teaching OS:/$ vm-demo full
+vm-demo: resident after reserve 0
+vm-demo: touched 16, resident after access 16
+vm-demo: resident after release 0
+Teaching OS:/$ vm-demo inherit
+vm-demo: child resident 2 -> 3, page 0 = 99
+vm-demo: parent resident 2, page 0 = 11
+
+Guest timer and sleep intervals
+===============================
+
+Guest console
+Teaching OS:/$ time sleepdemo 50
+sleepdemo: requested 50 ms
+time: 54 guest ticks (1000 Hz nominal), exit status 0
+Teaching OS:/$ time sleepdemo 150
+sleepdemo: requested 150 ms
+time: 153 guest ticks (1000 Hz nominal), exit status 0
+
+Sleep, wake and resume trace
+336 thread-sleep pid=3 tid=3 tick=31
+1567 thread-wake pid=2 tid=3 tick=81
+1572 thread-resume pid=3 tid=3 tick=81
+1619 thread-sleep pid=5 tid=5 tick=91
+5292 thread-wake pid=4 tid=5 tick=241
+5297 thread-resume pid=5 tid=5 tick=241
+
+Round robin and first-come, first-served
+========================================
+
+Round robin
+Guest command: sched-compare
+CPU-B first response: 24 ticks
+Sleeper request to wake: 50 ticks
+Sleeper wake to resume: 187 ticks
+
+First-come, first-served
+Guest command: sched-compare
+CPU-B first response: 577 ticks
+Sleeper request to wake: 50 ticks
+Sleeper wake to resume: 1116 ticks
+
+Pipes and the last writer
+=========================
+
+Guest console
+Teaching OS:/$ writefile /ipc-note piped file from ext2
+Teaching OS:/$ cat /ipc-note|cat
+piped file from ext2
+Teaching OS:/$ pipe-demo send | pipe-demo receive
+pipe-demo: received 768 ordered bytes and EOF
+Teaching OS:/$ pipe-demo expect-close | pipe-demo early
+pipe-demo: reader closed early
+pipe-demo: writer saw closed reader
+Teaching OS:/$ pipe-demo empty | pipe-demo eof
+pipe-demo: EOF without data
+Teaching OS:/$ missing-ipc-command | pipe-demo eof
+Command not found: missing-ipc-command
+pipe-demo: EOF without data
+Teaching OS:/$ pipe-demo hold | pipe-demo one
+pipe-demo: one byte followed by EOF
+
+Kernel trace for the duplicated writer
+920 pipe-create pid=1 id=6 capacity=256
+931 pipe-close-write pid=1 id=6 remaining=2
+940 pipe-close-write pid=13 id=6 remaining=2
+957 pipe-close-write pid=13 id=6 remaining=2
+968 pipe-close-write pid=14 id=6 remaining=1
+984 pipe-read pid=14 id=6 bytes=1
+985 pipe-read-block pid=14 id=6 used=0
+993 pipe-close-write pid=13 id=6 remaining=0
+994 pipe-read-wake pid=13 id=6 used=0
+1004 pipe-eof pid=14 id=6 used=0
+
+The disappearing file
+=====================
+
+Original boot
+Teaching OS:/$ writefile /note persistent-note
+Teaching OS:/$ cat /note
+persistent-note
+Teaching OS:/$ cat /note
+persistent-note
+
+Control reboot with the saved root image
+Teaching OS:/$ cat /note
+persistent-note
+
+Case A · factory root image
+Teaching OS:/$ cat /note
+cat: cannot open /note
+
+Case B · saved root with the directory entry removed
+Teaching OS:/$ cat /note
+cat: cannot open /note
+
+Host disk evidence
+04a4e3dab821365e44847a69933e1c64c5b51ce278cf08c8938744f209b04467  factory image
+04a4e3dab821365e44847a69933e1c64c5b51ce278cf08c8938744f209b04467  case-a.img
+debugfs -R 'cat <28>' case-b.img
+persistent-note
+
+Persistent ext2 and volatile RAMFS
+==================================
+
+ext2 · before reboot
+Teaching OS:/$ mkdir /work/lab9
+Teaching OS:/$ writefile /work/lab9/note route-through-vfs
+Teaching OS:/$ cat /work/lab9/note
+route-through-vfs
+
+ext2 · after reboot
+Teaching OS:/$ cat /work/lab9/note
+route-through-vfs
+
+RAMFS · before reboot
+Teaching OS:/$ mkdir /work/lab9
+Teaching OS:/$ writefile /work/lab9/note route-through-vfs
+Teaching OS:/$ cat /work/lab9/note
+route-through-vfs
+
+RAMFS · after reboot
+Teaching OS:/$ cat /work/lab9/note
+cat: cannot open /work/lab9/note
+
+LRU and FIFO cache replacement
+==============================
+
+Original final requests: 64, 96, 64 · LRU
+133 cache-demo-request pid=0 index=32 block=64
+134 cache-hit pid=0 drive=1 block=64
+135 cache-demo-request pid=0 index=33 block=96
+136 cache-miss pid=0 drive=1 block=96
+137 cache-evict pid=0 drive=1 block=65
+140 cache-demo-request pid=0 index=34 block=64
+141 cache-hit pid=0 drive=1 block=64
+
+Original final requests: 64, 96, 64 · FIFO
+133 cache-demo-request pid=0 index=32 block=64
+134 cache-hit pid=0 drive=1 block=64
+135 cache-demo-request pid=0 index=33 block=96
+136 cache-miss pid=0 drive=1 block=96
+137 cache-evict pid=0 drive=1 block=64
+140 cache-demo-request pid=0 index=34 block=64
+141 cache-miss pid=0 drive=1 block=64
+142 cache-evict pid=0 drive=1 block=65
+
+Changed final requests: 64, 96, 65 · LRU
+133 cache-demo-request pid=0 index=32 block=64
+134 cache-hit pid=0 drive=1 block=64
+135 cache-demo-request pid=0 index=33 block=96
+136 cache-miss pid=0 drive=1 block=96
+137 cache-evict pid=0 drive=1 block=65
+140 cache-demo-request pid=0 index=34 block=65
+141 cache-miss pid=0 drive=1 block=65
+142 cache-evict pid=0 drive=1 block=66
+
+Changed final requests: 64, 96, 65 · FIFO
+133 cache-demo-request pid=0 index=32 block=64
+134 cache-hit pid=0 drive=1 block=64
+135 cache-demo-request pid=0 index=33 block=96
+136 cache-miss pid=0 drive=1 block=96
+137 cache-evict pid=0 drive=1 block=64
+140 cache-demo-request pid=0 index=34 block=65
+141 cache-hit pid=0 drive=1 block=65
