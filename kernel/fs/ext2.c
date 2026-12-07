@@ -17,12 +17,14 @@ static struct VfsNode ext2RootDir;
 
 static int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
 static int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
+static int ext2Truncate(struct VfsNode *node);
 static struct VfsNode *ext2Create(struct VfsNode *dir, const char *name, enum Type type);
 
 static const struct VfsOps ext2Ops = {
     .read = ext2Read,
     .write = ext2Write,
     .create = ext2Create,
+    .truncate = ext2Truncate,
 };
 
 static int ext2ReadInode(uint32_t inodeNum, struct Ext2Inode *outInode) {
@@ -72,18 +74,20 @@ static int ext2WriteInode(uint32_t inodeNum, const struct Ext2Inode *inInode) {
     return result;
 }
 
-static void ext2SyncMetadata(void) {
-    bcacheWriteBlock(ext2Device, 1, &sb);
+static int ext2SyncMetadata(void) {
+    if (bcacheWriteBlock(ext2Device, 1, &sb) != 0)
+        return -1;
 
     uint32_t descTableBlock = 2;
     size_t descTableBytes = numGroups * sizeof(struct Ext2GroupDesc);
     struct Buffer *gb = bcacheGet(ext2Device, descTableBlock);
 
-    if (gb) {
-        memcpy(gb->data, groupDescs, descTableBytes);
-        bcacheWrite(gb);
-        bcacheRelease(gb);
-    }
+    if (!gb)
+        return -1;
+    memcpy(gb->data, groupDescs, descTableBytes);
+    int result = bcacheWrite(gb);
+    bcacheRelease(gb);
+    return result;
 }
 
 static uint32_t ext2AllocBlock(void) {
@@ -100,18 +104,26 @@ static uint32_t ext2AllocBlock(void) {
                 for (uint8_t bit = 0; bit < 8; bit++) {
                     if (!(b->data[i] & (1 << bit))) {
                         b->data[i] |= (1 << bit);
-                        bcacheWrite(b);
+                        int result = bcacheWrite(b);
+                        if (result != 0) {
+                            b->data[i] &= ~(1u << bit);
+                            bcacheWrite(b);
+                        }
                         bcacheRelease(b);
+                        if (result != 0)
+                            return 0;
 
                         groupDescs[g].freeBlocksCount--;
                         sb.freeBlocksCount--;
-                        ext2SyncMetadata();
+                        if (ext2SyncMetadata() != 0)
+                            return 0;
 
                         uint32_t blockNum = g * sb.blocksPerGroup + (i * 8 + bit) + sb.firstDataBlock;
 
                         uint8_t zeroBlock[1024];
                         memset(zeroBlock, 0, sizeof(zeroBlock));
-                        bcacheWriteBlock(ext2Device, blockNum, zeroBlock);
+                        if (bcacheWriteBlock(ext2Device, blockNum, zeroBlock) != 0)
+                            return 0;
 
                         return blockNum;
                     }
@@ -142,12 +154,19 @@ static uint32_t ext2AllocInode(void) {
                 for (uint8_t bit = 0; bit < 8; bit++) {
                     if (!(b->data[i] & (1 << bit))) {
                         b->data[i] |= (1 << bit);
-                        bcacheWrite(b);
+                        int result = bcacheWrite(b);
+                        if (result != 0) {
+                            b->data[i] &= ~(1u << bit);
+                            bcacheWrite(b);
+                        }
                         bcacheRelease(b);
+                        if (result != 0)
+                            return 0;
 
                         groupDescs[g].freeInodesCount--;
                         sb.freeInodesCount--;
-                        ext2SyncMetadata();
+                        if (ext2SyncMetadata() != 0)
+                            return 0;
 
                         uint32_t inodeNum = g * sb.inodesPerGroup + (i * 8 + bit) + 1;
                         return inodeNum;
@@ -198,12 +217,14 @@ static int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size
             uint32_t indirectBlock = inode.blockPointers[12];
             if (indirectBlock != 0) {
                 struct Buffer *ib = bcacheGet(ext2Device, indirectBlock);
-                if (ib) {
-                    uint32_t *table = (uint32_t *)ib->data;
-                    diskBlock = table[fileBlock - 12];
-                    bcacheRelease(ib);
-                }
+                if (!ib)
+                    return totalRead ? (int)totalRead : -1;
+                uint32_t *table = (uint32_t *)ib->data;
+                diskBlock = table[fileBlock - 12];
+                bcacheRelease(ib);
             }
+        } else {
+            return totalRead ? (int)totalRead : -1;
         }
 
         LAB_TRACE("ext2-read", "inode", inodeNum, "block", diskBlock);
@@ -211,9 +232,8 @@ static int ext2Read(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size
             memset(buffer + totalRead, 0, chunk);
         } else {
             struct Buffer *b = bcacheGet(ext2Device, diskBlock);
-            if (!b) {
-                break;
-            }
+            if (!b)
+                return totalRead ? (int)totalRead : -1;
             memcpy(buffer + totalRead, b->data + blockOffset, chunk);
             bcacheRelease(b);
         }
@@ -245,34 +265,95 @@ static int ext2Write(struct VfsNode *node, uint32_t offset, uint8_t *buffer, siz
         if (fileBlock >= 12)
             break;
 
-        if (inode.blockPointers[fileBlock] == 0) {
-            uint32_t newBlock = ext2AllocBlock();
-            if (newBlock == 0)
-                break;
-            inode.blockPointers[fileBlock] = newBlock;
-            inode.blocks += (blockSize / 512);
-        }
-
         uint32_t diskBlock = inode.blockPointers[fileBlock];
+        int isNew = diskBlock == 0;
+        if (isNew && !(diskBlock = ext2AllocBlock()))
+            break;
+
         LAB_TRACE("ext2-write", "inode", inodeNum, "block", diskBlock);
         struct Buffer *b = bcacheGet(ext2Device, diskBlock);
         if (!b)
             break;
 
         memcpy(b->data + blockOffset, buffer + totalWritten, chunk);
-        bcacheWrite(b);
+        int result = bcacheWrite(b);
         bcacheRelease(b);
+        if (result != 0)
+            break;
 
+        if (isNew) {
+            inode.blockPointers[fileBlock] = diskBlock;
+            inode.blocks += blockSize / 512;
+        }
         totalWritten += chunk;
     }
 
-    if (offset + totalWritten > inode.size) {
+    if (totalWritten == 0)
+        return -1;
+    if (offset + totalWritten > inode.size)
         inode.size = offset + totalWritten;
-        node->size = inode.size;
-    }
-
-    ext2WriteInode(inodeNum, &inode);
+    if (ext2WriteInode(inodeNum, &inode) != 0)
+        return -1;
+    node->size = inode.size;
     return (int)totalWritten;
+}
+
+static int ext2FreeBlock(uint32_t block) {
+    if (block < sb.firstDataBlock || block >= sb.blocksCount)
+        return -1;
+    uint32_t index = block - sb.firstDataBlock;
+    uint32_t group = index / sb.blocksPerGroup;
+    uint32_t bit = index % sb.blocksPerGroup;
+    if (group >= numGroups || bit >= blockSize * 8)
+        return -1;
+    struct Buffer *bitmap = bcacheGet(ext2Device, groupDescs[group].blockBitmap);
+    if (!bitmap)
+        return -1;
+    uint8_t mask = 1u << (bit % 8);
+    if (!(bitmap->data[bit / 8] & mask)) {
+        bcacheRelease(bitmap);
+        return -1;
+    }
+    bitmap->data[bit / 8] &= ~mask;
+    int result = bcacheWrite(bitmap);
+    if (result != 0) {
+        bitmap->data[bit / 8] |= mask;
+        bcacheWrite(bitmap);
+    }
+    bcacheRelease(bitmap);
+    if (result == 0) {
+        groupDescs[group].freeBlocksCount++;
+        sb.freeBlocksCount++;
+    }
+    return result;
+}
+
+static int ext2Truncate(struct VfsNode *node) {
+    uint32_t ino = (uint32_t)node->deviceData;
+    struct Ext2Inode inode;
+    if (ext2ReadInode(ino, &inode) != 0 ||
+        inode.blockPointers[12] || inode.blockPointers[13] || inode.blockPointers[14])
+        return -1;
+    if (!inode.size && !inode.blocks)
+        return 0;
+
+    uint32_t blocks[12];
+    memcpy(blocks, inode.blockPointers, sizeof(blocks));
+    memset(inode.blockPointers, 0, sizeof(inode.blockPointers));
+    inode.size = 0;
+    inode.blocks = 0;
+    if (ext2WriteInode(ino, &inode) != 0)
+        return -1;
+    node->size = 0;
+
+    int result = 0;
+    for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
+        if (blocks[i] && ext2FreeBlock(blocks[i]) != 0)
+            result = -1;
+    }
+    if (ext2SyncMetadata() != 0)
+        result = -1;
+    return result;
 }
 
 static struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, enum Type type) {
@@ -323,13 +404,16 @@ static struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, e
         dotdot->name[0] = '.';
         dotdot->name[1] = '.';
 
-        bcacheWriteBlock(ext2Device, dirBlock, dirData);
+        if (bcacheWriteBlock(ext2Device, dirBlock, dirData) != 0)
+            return NULL;
 
         parentInode.linksCount++;
-        ext2WriteInode(parentInodeNum, &parentInode);
+        if (ext2WriteInode(parentInodeNum, &parentInode) != 0)
+            return NULL;
     }
 
-    ext2WriteInode(newInodeNum, &newInode);
+    if (ext2WriteInode(newInodeNum, &newInode) != 0)
+        return NULL;
 
     uint8_t fileType = type == DIR ? EXT2_FT_DIR : EXT2_FT_REG_FILE;
     uint16_t neededLen = (uint16_t)((8 + nameLen + 3) & ~3);
@@ -376,8 +460,14 @@ static struct VfsNode *ext2Create(struct VfsNode *parentDir, const char *name, e
     newEntry->fileType = fileType;
     memcpy(newEntry->name, name, nameLen);
 
-    bcacheWrite(pb);
+    int result = bcacheWrite(pb);
+    if (result != 0) {
+        lastEntry->recLen = actualLastLen + remainingRecLen;
+        bcacheWrite(pb);
+    }
     bcacheRelease(pb);
+    if (result != 0)
+        return NULL;
 
     struct VfsNode *child = (struct VfsNode *)kMalloc(sizeof(struct VfsNode));
     if (!child) {

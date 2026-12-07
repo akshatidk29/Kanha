@@ -73,6 +73,12 @@ int vfsResolvePath(const char *inPath, char *outPath, size_t maxLen) {
 
         token[tlen] = '\0';
 
+        if (strcmp(token, ".") == 0 || strcmp(token, "..") == 0) {
+            struct VfsNode *prefix = vfsOpen(resolved);
+            if (!prefix || prefix->type != DIR)
+                return -1;
+        }
+
         if (strcmp(token, ".") == 0) {
             continue;
         } else if (strcmp(token, "..") == 0) {
@@ -201,6 +207,12 @@ int vfsRead(struct VfsNode* node,  uint32_t offset, uint8_t* buffer, size_t size
 
     LAB_TRACE("vfs-read", "offset", offset, "requested", size);
     return node->ops->read(node, offset, buffer, size);
+}
+
+int vfsTruncate(struct VfsNode *node) {
+    if (!node || node->type != REGULAR || !node->ops || !node->ops->truncate)
+        return -1;
+    return node->ops->truncate(node);
 }
 
 int vfsWrite(struct VfsNode* node,  uint32_t offset, uint8_t* buffer, size_t size){

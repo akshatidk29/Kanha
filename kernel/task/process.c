@@ -15,6 +15,7 @@ extern void jumpToUserMode(uint32_t userIp, uint32_t userSp);
 
 static uint32_t nextPid = 1;
 static struct Process kernelProcess;
+static volatile int orphansPending;
 
 static volatile int processCount = 0;
 struct Process *processTable[MAX_PROCESSES];
@@ -431,11 +432,14 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
         return -1;
 
     struct Process *proc = currentProcess();
-    if (!proc || anonymousPrepareString(&proc->addressSpace, path) != 0)
+    if (!proc || userPrepareString(&proc->addressSpace, path) != 0)
         return -1;
 
     struct VfsNode *node = vfsOpen(path);
-    if (!node || node->type != REGULAR || node->size > USER_CODE_PAGES * PAGE_SIZE)
+    if (!node || node->type != REGULAR)
+        return -1;
+    uint32_t size = node->size;
+    if (!size || size > USER_CODE_PAGES * PAGE_SIZE)
         return -1;
 
     // Buffer arguments into kernel memory before modifying user address space
@@ -444,17 +448,25 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
 
     if (argv) {
         while (argc < MAX_EXEC_ARGS) {
-            if (anonymousPrepareRange(&proc->addressSpace, &argv[argc], sizeof(argv[argc])) != 0)
+            if (userPrepareRange(&proc->addressSpace, &argv[argc], sizeof(argv[argc]), 0) != 0)
                 return -1;
             const char *arg = argv[argc];
             if (!arg)
                 break;
-            if (anonymousPrepareString(&proc->addressSpace, arg) != 0)
+            if (userPrepareString(&proc->addressSpace, arg) != 0)
                 return -1;
             strncpy(kargs[argc], arg, MAX_EXEC_ARG_LEN - 1);
             kargs[argc][MAX_EXEC_ARG_LEN - 1] = '\0';
             argc++;
         }
+    }
+
+    uint8_t *image = kMalloc(size);
+    if (!image)
+        return -1;
+    if (vfsRead(node, 0, image, size) != (int)size) {
+        kFree(image);
+        return -1;
     }
 
     // Terminate all sibling threads
@@ -478,16 +490,18 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
         addressSpaceGetPhysicalAddress(&proc->addressSpace, 0x00400000 + p * PAGE_SIZE, &codePhys);
         if (codePhys) {
             memset((void *)PHYS_TO_VIRT(codePhys), 0, PAGE_SIZE);
-            if (p * PAGE_SIZE < node->size) {
+            if (p * PAGE_SIZE < size) {
                 uint32_t offset = p * PAGE_SIZE;
-                uint32_t chunk = node->size - offset;
+                uint32_t chunk = size - offset;
                 if (chunk > PAGE_SIZE) {
                     chunk = PAGE_SIZE;
                 }
-                vfsRead(node, offset, (uint8_t *)PHYS_TO_VIRT(codePhys), chunk);
+                memcpy(PHYS_TO_VIRT(codePhys), image + offset, chunk);
             }
         }
     }
+
+    kFree(image);
 
     uint32_t stackPhys = 0;
     addressSpaceGetPhysicalAddress(&proc->addressSpace, 0x00800000, &stackPhys);
@@ -567,6 +581,20 @@ void processSetForeground(int pid) {
     foregroundPid = pid;
 }
 
+// Called with interrupts disabled before the terminating process can be reaped.
+static void adoptChildren(struct Process *parent) {
+    for (int i = 0; i < MAX_PROCESSES; i++) {
+        struct Process *child = processTable[i];
+        if (child && child->parent == parent) {
+            child->parent = &kernelProcess;
+            if (child->state == PROCESS_TERMINATED)
+                orphansPending = 1;
+        }
+    }
+    if (parent->parent == &kernelProcess)
+        orphansPending = 1;
+}
+
 static void closeProcessDescriptors(struct Process *proc) {
     for (int i = 0; i < MAX_FD; i++)
         descriptorClose(&proc->files[i]);
@@ -599,6 +627,7 @@ int processKill(int pid, int exitCode) {
         t = t->procNext;
     }
 
+    adoptChildren(target);
     closeProcessDescriptors(target);
     LAB_TRACE("process-kill", "target", pid, "status", exitCode);
     restoreInterrupts(flags);
@@ -626,8 +655,63 @@ void processExit(int exitCode) {
         t = t->procNext;
     }
 
+    adoptChildren(proc);
     closeProcessDescriptors(proc);
     threadExit();
+}
+
+static void destroyProcess(struct Process *target) {
+    freeUserCodePages(&target->addressSpace);
+    uint32_t stackPhys = 0;
+    if (addressSpaceGetPhysicalAddress(&target->addressSpace, 0x00800000, &stackPhys) == 0 && stackPhys) {
+        pmmDeallocateFrame(stackPhys);
+    }
+    destroyAddressSpace(&target->addressSpace);
+
+    struct Thread *t = target->threadList;
+    while (t) {
+        struct Thread *nextT = t->procNext;
+        if (t->kernelStack) {
+            kFree(t->kernelStack);
+        }
+        kFree(t);
+        t = nextT;
+    }
+
+    kFree(target);
+}
+
+void processReapOrphans(void) {
+    if (!orphansPending)
+        return;
+
+    uint32_t flags = disableInterrupts();
+    if (scheduledThread()->state == THREAD_TERMINATED) {
+        restoreInterrupts(flags);
+        return;
+    }
+    while (orphansPending) {
+        struct Process *target = NULL;
+        for (int i = 0; i < MAX_PROCESSES; i++) {
+            struct Process *entry = processTable[i];
+            if (entry && entry->parent == &kernelProcess &&
+                entry->state == PROCESS_TERMINATED && entry != currentProcess()) {
+                target = entry;
+                processTable[i] = NULL;
+                processCount--;
+                break;
+            }
+        }
+        if (!target) {
+            orphansPending = 0;
+            break;
+        }
+        restoreInterrupts(flags);
+        LAB_TRACE("orphan-reaped", "child", target->pid, "status", target->exitCode);
+        destroyProcess(target);
+        flags = disableInterrupts();
+    }
+    restoreInterrupts(flags);
 }
 
 int processWaitPid(int pid, int *status, int options) {
@@ -701,24 +785,7 @@ int processWaitPid(int pid, int *status, int options) {
                 *status = childExitCode;
             }
 
-            freeUserCodePages(&target->addressSpace);
-            uint32_t stackPhys = 0;
-            if (addressSpaceGetPhysicalAddress(&target->addressSpace, 0x00800000, &stackPhys) == 0 && stackPhys) {
-                pmmDeallocateFrame(stackPhys);
-            }
-            destroyAddressSpace(&target->addressSpace);
-
-            struct Thread *t = target->threadList;
-            while (t) {
-                struct Thread *nextT = t->procNext;
-                if (t->kernelStack) {
-                    kFree(t->kernelStack);
-                }
-                kFree(t);
-                t = nextT;
-            }
-
-            kFree(target);
+            destroyProcess(target);
             LAB_TRACE("process-reaped", "child", childPid, "status", childExitCode);
             return childPid;
         }

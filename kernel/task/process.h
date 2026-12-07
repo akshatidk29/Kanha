@@ -47,6 +47,7 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
 int processWaitPid(int pid, int *status, int options);
 
 void processExit(int exitCode);
+void processReapOrphans(void);
 
 int processKill(int pid, int exitCode);
 int processGetForeground(void);

@@ -120,10 +120,24 @@ static int ramfsWrite(struct VfsNode *node, uint32_t offset, uint8_t *buffer, si
     return (int)size;
 }
 
+static int ramfsTruncate(struct VfsNode *node) {
+    struct RamFsNode *entry = node->deviceData;
+    spinLockAcquire(&entry->fs->lock);
+    if (entry->data)
+        kFree(entry->data);
+    entry->fs->allocated -= entry->capacity;
+    entry->data = NULL;
+    entry->capacity = 0;
+    node->size = 0;
+    spinLockRelease(&entry->fs->lock);
+    return 0;
+}
+
 static const struct VfsOps ramfsOps = {
     .read = ramfsRead,
     .write = ramfsWrite,
     .create = ramfsCreate,
+    .truncate = ramfsTruncate,
 };
 
 struct VfsNode *ramfsMount(void) {

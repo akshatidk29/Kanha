@@ -114,6 +114,7 @@ void kernelMain(struct BootInfo *bootInfo){
         kernelPanic("Cannot load /bin/shell\n");
 
     while (1) {
+        processReapOrphans();
         __asm__ volatile("hlt");
     }
 }

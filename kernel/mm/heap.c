@@ -1,3 +1,4 @@
+#include "task/lock.h"
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "mm/paging.h"
@@ -54,9 +55,10 @@ int heapInitialize(void){
 
 void *kMalloc(size_t size){
 
-    if (size == 0)
+    if (size == 0 || size > MAX_HEAP_SIZE - STRUCT_BLOCK_SIZE)
         return NULL;
 
+    uint32_t flags = disableInterrupts();
     struct Block* block = heap.start;
     size_t alignedSize = (size + 7) & ~7u;
     
@@ -83,12 +85,14 @@ void *kMalloc(size_t size){
             
             block->isFree = false;
 
+            restoreInterrupts(flags);
             return (void*)((uint32_t)block + STRUCT_BLOCK_SIZE);
         }
 
         block = block->next;
     }
 
+    restoreInterrupts(flags);
     return NULL;
 }
 
@@ -104,6 +108,7 @@ int kFree(void* ptr){
         return -1;
     }
     
+    uint32_t flags = disableInterrupts();
     struct Block* block = (struct Block*)(addr - STRUCT_BLOCK_SIZE);
 
     if(!block->isFree){
@@ -128,8 +133,10 @@ int kFree(void* ptr){
             else
                 heap.end = block->prev;
         }
+        restoreInterrupts(flags);
         return 0;
     }
     
+    restoreInterrupts(flags);
     return -1;
 }

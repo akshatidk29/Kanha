@@ -1,4 +1,5 @@
 #include "syscall/syscall.h"
+#include "syscall/openFlags.h"
 #include "core/trace.h"
 #include "drivers/serial.h"
 #include "drivers/vga.h"
@@ -15,14 +16,14 @@
 #include "mm/anonymous.h"
 #include "mm/paging.h"
 
-static int prepareUserRange(const void *buffer, size_t length) {
+static int prepareUserRange(const void *buffer, size_t length, int writable) {
     struct Process *proc = currentProcess();
-    return proc ? anonymousPrepareRange(&proc->addressSpace, buffer, length) : -1;
+    return proc ? userPrepareRange(&proc->addressSpace, buffer, length, writable) : -1;
 }
 
 static int prepareUserPath(const char *path) {
     struct Process *proc = currentProcess();
-    return proc && path ? anonymousPrepareString(&proc->addressSpace, path) : -1;
+    return proc && path ? userPrepareString(&proc->addressSpace, path) : -1;
 }
 
 static struct FileDescriptor *getDescriptor(struct Process *proc, int fd) {
@@ -40,25 +41,10 @@ static int findFreeDescriptor(struct Process *proc, int start) {
     return -1;
 }
 
-static int pipeBufferMapped(struct Process *proc, const void *buffer, uint32_t count) {
-    if (count == 0)
-        return 1;
-    uintptr_t start = (uintptr_t)buffer;
-    if (start < ADDRESS_SPACE_USER_START || start >= ADDRESS_SPACE_USER_END ||
-        count > ADDRESS_SPACE_USER_END - start)
-        return 0;
-
-    uintptr_t last = start + count - 1;
-    for (uintptr_t page = start & ~(PAGE_SIZE - 1); page <= last; page += PAGE_SIZE) {
-        uint32_t phys;
-        if (addressSpaceGetPhysicalAddress(&proc->addressSpace, page, &phys) != 0)
-            return 0;
-    }
-    return 1;
-}
-
 static int sysOpen(const char *path, int flags) {
-    if (prepareUserPath(path) != 0)
+    int access = flags & O_ACCMODE;
+    if (access == O_ACCMODE || ((flags & O_TRUNC) && access == O_RDONLY) ||
+        prepareUserPath(path) != 0)
         return -1;
 
     struct Process *proc = currentProcess();
@@ -67,9 +53,9 @@ static int sysOpen(const char *path, int flags) {
         return -1;
 
     struct VfsNode *node = vfsOpen(path);
-    if (!node && (flags & 0x0040)) // O_CREAT
+    if (!node && (flags & O_CREAT))
         node = vfsCreate(path, REGULAR);
-    if (!node || node->type != REGULAR)
+    if (!node || node->type != REGULAR || ((flags & O_TRUNC) && vfsTruncate(node) != 0))
         return -1;
 
     uint32_t irqFlags = disableInterrupts();
@@ -93,8 +79,7 @@ static int sysClose(int fd) {
 
 static int sysPipe(int *ends) {
     struct Process *proc = currentProcess();
-    if (!proc || prepareUserRange(ends, 2 * sizeof(*ends)) != 0 ||
-        !pipeBufferMapped(proc, ends, 2 * sizeof(*ends)))
+    if (!proc || prepareUserRange(ends, 2 * sizeof(*ends), 1) != 0)
         return -1;
 
     uint32_t flags = disableInterrupts();
@@ -136,7 +121,7 @@ static int sysDup2(int oldFd, int newFd) {
 }
 
 static int sysRead(int fd, char *buf, uint32_t len) {
-    if (!buf || prepareUserRange(buf, len) != 0)
+    if (!buf || prepareUserRange(buf, len, 1) != 0)
         return -1;
 
     uint32_t flags = disableInterrupts();
@@ -144,9 +129,7 @@ static int sysRead(int fd, char *buf, uint32_t len) {
     struct FileDescriptor *file = getDescriptor(proc, fd);
     enum DescriptorType type = file ? file->type : FD_NONE;
     if (type == FD_PIPE_READ) {
-        int bytes = len == 0 ? 0 : -1;
-        if (len && pipeBufferMapped(proc, buf, len))
-            bytes = pipeRead(file->pipe, buf, len);
+        int bytes = len ? pipeRead(file->pipe, buf, len) : 0;
         restoreInterrupts(flags);
         return bytes;
     }
@@ -159,6 +142,7 @@ static int sysRead(int fd, char *buf, uint32_t len) {
             if (c == -1) {
                 if (bytesRead > 0)
                     break;
+                processReapOrphans();
                 yield();
                 continue;
             }
@@ -168,7 +152,7 @@ static int sysRead(int fd, char *buf, uint32_t len) {
         }
         return (int)bytesRead;
     }
-    if (type == FD_FILE) {
+    if (type == FD_FILE && (file->flags & O_ACCMODE) != O_WRONLY) {
         int bytes = vfsRead(file->node, file->offset, (uint8_t *)buf, len);
         if (bytes > 0)
             file->offset += bytes;
@@ -178,7 +162,7 @@ static int sysRead(int fd, char *buf, uint32_t len) {
 }
 
 static int sysWrite(int fd, const char *buf, uint32_t len) {
-    if (!buf || prepareUserRange(buf, len) != 0)
+    if (!buf || prepareUserRange(buf, len, 0) != 0)
         return -1;
 
     uint32_t flags = disableInterrupts();
@@ -186,7 +170,7 @@ static int sysWrite(int fd, const char *buf, uint32_t len) {
     struct FileDescriptor *file = getDescriptor(proc, fd);
     enum DescriptorType type = file ? file->type : FD_NONE;
     if (type == FD_PIPE_WRITE) {
-        int bytes = pipeBufferMapped(proc, buf, len) ? pipeWrite(file->pipe, buf, len) : -1;
+        int bytes = pipeWrite(file->pipe, buf, len);
         restoreInterrupts(flags);
         return bytes;
     }
@@ -199,7 +183,7 @@ static int sysWrite(int fd, const char *buf, uint32_t len) {
         }
         return len;
     }
-    if (type == FD_FILE) {
+    if (type == FD_FILE && (file->flags & O_ACCMODE) != O_RDONLY) {
         int bytes = vfsWrite(file->node, file->offset, (uint8_t *)buf, len);
         if (bytes > 0)
             file->offset += bytes;
@@ -213,7 +197,7 @@ static int sysGetCwd(char *buffer){
         return -1;
     struct Process *proc = currentProcess();
     if(proc && proc->cwd[0] != '\0'){
-        if (anonymousPrepareRange(&proc->addressSpace, buffer, strlen(proc->cwd) + 1) != 0)
+        if (userPrepareRange(&proc->addressSpace, buffer, strlen(proc->cwd) + 1, 1) != 0)
             return -1;
         strcpy(buffer, proc->cwd);
         return 0;
@@ -249,7 +233,7 @@ static int sysMkdir(const char *path) {
 }
 
 static int sysReadDir(const char* path, char* buf, uint32_t maxLen){
-    if (prepareUserPath(path) != 0 || !buf || maxLen < 2 || prepareUserRange(buf, maxLen) != 0)
+    if (prepareUserPath(path) != 0 || !buf || maxLen < 2 || prepareUserRange(buf, maxLen, 1) != 0)
         return -1;
 
     struct VfsNode* node = vfsOpen(path);
@@ -303,6 +287,7 @@ static int sysExec(struct SyscallFrame *frame){
 
 void syscallHandler(struct SyscallFrame *frame) {
 
+    processReapOrphans();
     uint32_t syscallNumber = frame->eax;
 
 #ifdef KANHA_TEACHING
@@ -393,7 +378,7 @@ void syscallHandler(struct SyscallFrame *frame) {
             int pid = (int)frame->ebx;
             int *status = (int *)frame->ecx;
             int options = (int)frame->edx;
-            if (status && prepareUserRange(status, sizeof(*status)) != 0)
+            if (status && prepareUserRange(status, sizeof(*status), 1) != 0)
                 frame->eax = -1;
             else
                 frame->eax = processWaitPid(pid, status, options);

@@ -61,6 +61,10 @@ uint32_t anonymousResident(struct AddressSpace *as) {
 
 void anonymousRelease(struct AddressSpace *as) {
     uint32_t flags = disableInterrupts();
+#ifdef KANHA_TEACHING
+    uint32_t freeBefore = pmmFreeFramesCount();
+    uint32_t resident = anonymousResident(as);
+#endif
     for (uint32_t i = 0; i < as->anonymousPages; i++) {
         uint32_t address = ANON_BASE + i * PAGE_SIZE;
         uint32_t frame;
@@ -69,6 +73,8 @@ void anonymousRelease(struct AddressSpace *as) {
             pmmDeallocateFrame(frame);
         }
     }
+    if (as->anonymousPages)
+        LAB_TRACE("anon-release", "resident", resident, "freed", pmmFreeFramesCount() - freeBefore);
     as->anonymousPages = 0;
     restoreInterrupts(flags);
 }
@@ -127,45 +133,40 @@ int anonymousHandleFault(struct AddressSpace *as, uint32_t address, uint32_t err
     return 0;
 }
 
-// Prefault only the anonymous pages a syscall is about to use.
-int anonymousPrepareRange(struct AddressSpace *as, const void *buffer, size_t length) {
-    if (length == 0)
-        return 0;
-
+// Check permissions on every page and materialize reserved anonymous pages.
+int userPrepareRange(struct AddressSpace *as, const void *buffer, size_t length, int writable) {
     uintptr_t start = (uintptr_t)buffer;
-    if (length - 1 > UINTPTR_MAX - start)
-        return -1;
-    uintptr_t last = start + length - 1;
-    if (last < ANON_BASE || start > ANON_END)
+    if (!length)
         return 0;
+    if (start < ADDRESS_SPACE_USER_START || start >= ADDRESS_SPACE_USER_END ||
+        length > ADDRESS_SPACE_USER_END - start)
+        return -1;
 
     uint32_t flags = disableInterrupts();
-    if (start < ANON_BASE || last >= ANON_BASE + as->anonymousPages * PAGE_SIZE) {
+    uint32_t end = start + length;
+    uint32_t reservedEnd = ANON_BASE + as->anonymousPages * PAGE_SIZE;
+    if (start < ANON_END && end > ANON_BASE && (start < ANON_BASE || end > reservedEnd)) {
         restoreInterrupts(flags);
         return -1;
     }
 
-    uint32_t page = start & ~(PAGE_SIZE - 1);
-    while (page <= last) {
-        if (ensureAnonymousPage(as, page, ANON_SYSCALL_BUFFER) != 0) {
+    for (uint32_t page = start & ~(PAGE_SIZE - 1); page < end; page += PAGE_SIZE) {
+        if (page >= ANON_BASE && page < reservedEnd &&
+            ensureAnonymousPage(as, page, ANON_SYSCALL_BUFFER) != 0) {
             restoreInterrupts(flags);
             return -1;
         }
-        page += PAGE_SIZE;
+        if (!addressSpaceUserPage(as, page, writable)) {
+            restoreInterrupts(flags);
+            return -1;
+        }
     }
     restoreInterrupts(flags);
     return 0;
 }
 
-int anonymousPrepareString(struct AddressSpace *as, const char *text) {
-    uintptr_t start = (uintptr_t)text;
-    if (start < ANON_BASE || start > ANON_END)
-        return 0;
-
-    uintptr_t end = ANON_BASE + as->anonymousPages * PAGE_SIZE;
-    while ((uintptr_t)text < end) {
-        if (anonymousPrepareRange(as, text, 1) != 0)
-            return -1;
+int userPrepareString(struct AddressSpace *as, const char *text) {
+    while (userPrepareRange(as, text, 1, 0) == 0) {
         uintptr_t nextPage = ((uintptr_t)text & ~(PAGE_SIZE - 1)) + PAGE_SIZE;
         while ((uintptr_t)text < nextPage) {
             if (*text++ == '\0')

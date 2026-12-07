@@ -14,6 +14,7 @@ struct VfsNode;
 struct VfsOps {
     int (*read)(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
     int (*write)(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
+    int (*truncate)(struct VfsNode *node);
     struct VfsNode *(*create)(struct VfsNode *dir, const char *name, enum Type type);
 };
 
@@ -44,6 +45,7 @@ struct VfsNode* vfsOpen(const char* path);
 struct VfsNode* vfsCreate(const char* path, enum Type type);
 
 int vfsRead(struct VfsNode* node,  uint32_t offset, uint8_t* buffer, size_t size);
+int vfsTruncate(struct VfsNode *node);
 int vfsWrite(struct VfsNode *node, uint32_t offset, uint8_t *buffer, size_t size);
 
 struct VfsNode* vfsReadDir(struct VfsNode* dir, uint32_t idx);

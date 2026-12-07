@@ -15,7 +15,7 @@ uint32_t anonymousResident(struct AddressSpace *as);
 void anonymousRelease(struct AddressSpace *as);
 int anonymousClone(struct AddressSpace *child, struct AddressSpace *parent);
 int anonymousHandleFault(struct AddressSpace *as, uint32_t address, uint32_t error);
-int anonymousPrepareRange(struct AddressSpace *as, const void *buffer, size_t length);
-int anonymousPrepareString(struct AddressSpace *as, const char *text);
+int userPrepareRange(struct AddressSpace *as, const void *buffer, size_t length, int writable);
+int userPrepareString(struct AddressSpace *as, const char *text);
 
 #endif

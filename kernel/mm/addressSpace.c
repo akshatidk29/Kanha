@@ -103,6 +103,18 @@ int addressSpaceUnMapPage(struct AddressSpace *as, uint32_t virt){
     return unMapPage(as->pageDirectory, virt);
 }
 
+int addressSpaceUserPage(struct AddressSpace *as, uint32_t virt, int writable) {
+    if (!as || !as->pageDirectory || virt < ADDRESS_SPACE_USER_START || virt >= ADDRESS_SPACE_USER_END)
+        return 0;
+    uint32_t required = PAGE_PRESENT | PAGE_USER | (writable ? PAGE_WRITABLE : 0);
+    const uint32_t *directory = PHYS_TO_VIRT(as->pageDirectory);
+    uint32_t pde = directory[virt >> 22];
+    if ((pde & required) != required || (pde & 0x80u))
+        return 0;
+    const uint32_t *table = PHYS_TO_VIRT(pde & PAGE_ADDRESS_MASK);
+    return (table[(virt >> 12) & (PAGE_ENTRIES - 1)] & required) == required;
+}
+
 int addressSpaceGetPhysicalAddress(struct AddressSpace *as, uint32_t virt, uint32_t *phys){
     if(as == 0 || as->pageDirectory == 0 || phys == 0)
         return -1;

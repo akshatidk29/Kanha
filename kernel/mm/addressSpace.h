@@ -20,6 +20,7 @@ int switchAddressSpace(struct AddressSpace *as);
 
 int addressSpaceMapPage(struct AddressSpace *as, uint32_t virt, uint32_t phys, uint32_t flags);
 int addressSpaceUnMapPage(struct AddressSpace *as, uint32_t virt);
+int addressSpaceUserPage(struct AddressSpace *as, uint32_t virt, int writable);
 int addressSpaceGetPhysicalAddress(struct AddressSpace *as, uint32_t virt, uint32_t *phys);
 
 #endif
