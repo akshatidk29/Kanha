@@ -1,46 +1,41 @@
-# Lab 10 · Pipes and synchronization
+# Lab 10 · Block devices and cache policies
 
-Follow two programs connected by a bounded pipe. Explain when each program can make progress, what wakes it, and how the reader knows when the stream has ended.
+Keep ext2 and the ATA disk fixed. Change only the cache replacement policy. Predict its effect on a known request sequence, then follow a real file read from ext2 to the disk.
 
-## Part A · Predict and run
+**Practice.** [Exercise 10 · Find a workload where FIFO wins](<exercises/Exercise 10.md>)
 
-Read [pipe-demo.c](../../user/bin/pipe-demo.c). The producer sends 768 bytes through a 256-byte buffer. It pauses before writing so that the reader can reach the empty buffer. The consumer pauses after its first 64 bytes so that the producer can fill the buffer. It checks the order of all bytes before reporting EOF.
+## Part A · Predict the evictions
 
-**Predict.** Which task blocks first? Which condition allows it to continue? What should a read return when the buffer is empty and the last writer has closed?
+The cache has 32 buffers. It uses an empty buffer first and skips buffers with active references. LRU chooses the eligible block used least recently. FIFO chooses the eligible block loaded earliest. The workload releases each buffer before requesting the next one.
 
-From the repository root, run the teaching workload.
+**Predict.** Start with an empty cache. Read blocks 64 through 95 in order, then read **64, 96, 64**. For each of the final three requests, write down hit or miss, any evicted block, and whether an ATA read is needed. Explain what happens to each policy's record of block 64 after the first hit.
 
-```sh
-cmake -S . -B build/ipc -DKANHA_TEACHING=ON
-cmake --build build/ipc --parallel --target lab-ipc
-```
-
-The runner saves `summary.txt`, `ipc.console`, and `ipc.trace` in `build/ipc/lab-ipc/`. To run the programs yourself, launch `lab-run` from the same build. Run `lab-reset` first if its interactive guest still has an older set of programs.
-
-```text
-pipe-demo send | pipe-demo receive
-pipe-demo expect-close | pipe-demo early
-pipe-demo empty | pipe-demo eof
-```
-
-The shell supports two external commands joined by one `|`. It connects the left command's stdout to the pipe and the right command's stdin to the pipe. Each child closes the original descriptors after `dup2` installs its endpoint. The shell closes both of its copies before waiting.
-
-## Part B · Explain blocking, wakeups, and closure
+From the repository root, build both profiles using the same scheduler and filesystem settings.
 
 ```sh
-awk '$2 ~ /^(pipe-|sched-dispatch$|process-reaped$)/' build/ipc/lab-ipc/ipc.trace
+cmake -S . -B build/cache-lru -DKANHA_TEACHING=ON -DKANHA_CACHE_DEMO=ON -DKANHA_CACHE_POLICY=lru -DKANHA_SCHEDULER=rr -DKANHA_WORK_FS=ext2
+cmake --build build/cache-lru --parallel --target lab-cache
+cmake -S . -B build/cache-fifo -DKANHA_TEACHING=ON -DKANHA_CACHE_DEMO=ON -DKANHA_CACHE_POLICY=fifo -DKANHA_SCHEDULER=rr -DKANHA_WORK_FS=ext2
+cmake --build build/cache-fifo --parallel --target lab-cache
 ```
 
-Identify the transfer by its `pipe-create` ID. Use that ID to find an empty-buffer `pipe-read-block`, a full-buffer `pipe-write-block`, and the corresponding wake events. The PID on a wake event identifies the task that changed the pipe state. Use the next successful pipe operation or the scheduler trace to see when the waiter ran again.
+The read-only sequence runs before the ext2 mount. The kernel then resets the cache and boots normally. Each run saves `summary.txt`, `cache.trace`, and `cache.console` under `lab-cache/` in its build directory.
 
-Follow `pipe-close-write` with `remaining=0` to `pipe-eof`. A reader can still drain buffered bytes after that last close. In the early-reader case, find `pipe-close-read` with `remaining=0` and both `pipe-broken` events. Explain why the first call returns the number of bytes already written and the next call returns `-1`.
+```sh
+awk '$2 == "cache-demo-begin" {demo=1} demo {print} $2 == "cache-demo-end" {exit}' \
+    build/cache-lru/lab-cache/cache.trace
+```
 
-Read [the pipe implementation](../../kernel/fs/pipe.c) and [the scheduler wait queue](../../kernel/task/scheduler.c). Explain how the kernel keeps interrupts disabled from the buffer condition check until the current thread joins the wait queue. Then explain why the woken task checks the condition again.
+Repeat for FIFO. Compare each `cache-demo-request` with its `cache-hit` or `cache-miss`, any `cache-evict`, and the ATA events before the next request. Calculate the number of ATA sector reads saved in this sequence.
 
-## Part C · Keep one more writer open
+## Part B · Follow an ext2 file read
 
-Design a small program using `pipe`, `fork`, and `dup2`. Have the producer duplicate its write descriptor, close the original, write a short message through the duplicate, and keep the duplicate open briefly. In the consumer, close all inherited write descriptors before reading. In the parent, close both of its original descriptors before waiting. Predict when the consumer can read the message and when its next read can return EOF. Implement the experiment or annotate the descriptor counts and expected trace events for each step.
+The runner puts a small `/cache-note` file on a copy of the teaching disk before boot. After starting the shell, it runs `cat /cache-note` twice. Use the file block from `summary.txt` to find the two `ext2-read` events. Match each event's PID to the cache and ATA records for that read. A 1 KiB logical block numbered `n` maps to ATA sectors `2*n` and `2*n+1`. Find those two sectors on the first read and explain why the second read can return the same bytes from cache.
 
-**Submit** the prediction, one block-to-wake trace for each endpoint, and an explanation of both EOF and the early-reader outcome. For Part C, include the program and recording or the annotated descriptor sequence.
+Read [the block-device interface](../../kernel/drivers/blockDevice.h), [the ATA adapter](../../kernel/drivers/ataBlock.c), [the block cache](../../kernel/fs/bcache.c), and [both replacement policies](../../kernel/fs/cachePolicy.c). Identify the layer that maps file offsets to blocks, the layer that decides whether to fetch a block, and the layer that maps a block to sectors.
+
+**Stretch.** Suppose the oldest loaded block still had a caller holding a reference when the FIFO miss arrived. Predict which block would be selected next. Explain why the cache protects a buffer with an active reference regardless of policy.
+
+**Submit** your predicted final three requests, the two measured summaries, and an annotated cold read and warm read for the same ext2 block.
 
 [Previous lab](<Lab 09.md>) · [Lab index](README.md)

@@ -2,6 +2,8 @@
 
 Lab 1 followed the kernel's bootstrap mappings. Lab 2 followed a child through `fork` and `exec`. In this lab, use that same process handoff to examine what Kanha keeps private and what it maps into every process.
 
+**Practice.** [Exercise 3 · One valid address and one invalid address](<exercises/Exercise 03.md>)
+
 **Predict.** When a child returns from `fork`, which addresses can have the same virtual value in both processes? Which physical frames should differ? Why can both processes still enter the same kernel code?
 
 ## Part A · Walk the parent and child page tables

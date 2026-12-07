@@ -1,21 +1,21 @@
 # From boot sector to persistent file
 
-Kanha is a small 32-bit x86 teaching kernel. The first five labs follow one QEMU guest from its BIOS boot sector through the launch of a user program and the storage of a file. Labs 6–9 use the same guest to compare schedulers, filesystems, block-cache policies, and memory allocation. Lab 10 uses pipes to examine interprocess communication. You should be able to read C and be familiar with registers, virtual addresses, and basic command-line tools. The labs introduce the x86 details as needed.
+Kanha is a 32-bit x86 teaching kernel. The ten labs follow one QEMU guest from BIOS boot through processes, memory, scheduling, pipes, and persistent storage. You should be able to read C and be familiar with registers, virtual addresses, and basic command-line tools.
 
 1. [Boot and paging](<Lab 01.md>) follows the BIOS handoff, protected mode, and the higher-half mapping.
 2. [Processes and system calls](<Lab 02.md>) follows the shell and a child running `cat`.
 3. [Process address spaces and page faults](<Lab 03.md>) compares the parent's and child's page tables and explains a user-mode fault.
-4. [Timer interrupts and scheduling](<Lab 04.md>) compares voluntary yielding with timer-driven preemption.
-5. [Persistent storage](<Lab 05.md>) follows an ext2 write, checks the disk image, and reads the file after reboot.
+4. [Eager and demand-zero allocation](<Lab 04.md>) compares resident frames and recoverable faults for sparse and full access patterns.
+5. [Timer interrupts and scheduling](<Lab 05.md>) compares voluntary yielding with timer-driven preemption.
 6. [Compare scheduling policies](<Lab 06.md>) runs the same workload under round robin and first-come, first-served, then adds a policy using the shared interface.
-7. [Compare ext2 and RAMFS](<Lab 07.md>) uses the same file commands under both backends and checks which bytes survive reboot.
-8. [Block devices and cache policies](<Lab 08.md>) replays the same block requests under LRU and FIFO and traces a cold and warm ext2 read.
-9. [Eager and demand-zero allocation](<Lab 09.md>) compares resident frames and recoverable faults for sparse and full access patterns.
-10. [Pipes and synchronization](<Lab 10.md>) traces empty and full buffer waits, wakeups, descriptor closure, and EOF.
+7. [Pipes and synchronization](<Lab 07.md>) traces empty and full buffer waits, wakeups, descriptor closure, and EOF.
+8. [Persistent storage](<Lab 08.md>) follows an ext2 write, checks the disk image, and reads the file after reboot.
+9. [Compare ext2 and RAMFS](<Lab 09.md>) uses the same file commands under both backends and checks which bytes survive reboot.
+10. [Block devices and cache policies](<Lab 10.md>) replays the same block requests under LRU and FIFO and traces a cold and warm ext2 read.
 
-Start with Part A in each lab. Later parts use the same topics for code changes or investigations. The [instructor guide](<Instructor Guide.md>) has preparation steps, expected observations, and a scoring rubric.
+The sequence groups related work. Labs 1–4 cover boot, processes, and memory. Labs 5–7 cover timing, scheduling, and communication. Labs 8–10 cover persistence, filesystem adapters, and block caching. For a shorter boot-to-disk walkthrough, use Labs 1, 2, 3, 5, and 8.
 
-After the five boot-to-disk labs, try the [disappearing file exercise](Exercise.md). The `lab-exercise` target generates QEMU recordings and disk images for the exercise.
+Each lab links to one [standalone exercise](exercises/README.md). The [instructor guide](<Instructor Guide.md>) has preparation steps and answer criteria. [Exercise 8 · The disappearing file](<exercises/Exercise 08.md>) uses QEMU recordings and stopped ext2 images to investigate a failed lookup after reboot.
 
 ## Setup
 
@@ -32,7 +32,7 @@ cmake -S . -B build/labs -DKANHA_TEACHING=ON
 cmake --build build/labs --parallel --target lab-check
 ```
 
-The check starts a paused QEMU guest, verifies the four GDB boot checkpoints, writes and reads a file, checks a deliberate user-mode page fault, and boots with the same and a fresh ext2 image. Look in `build/labs/lab-check/` for `boot.gdb.log`, the raw console transcripts, the kernel traces, and QEMU diagnostics. Each check uses its own temporary writable image. The automated check verifies the shared setup. Use the lab submissions and rubric to check student reasoning.
+The check starts a paused QEMU guest, verifies the four GDB boot checkpoints, writes and reads a file, checks a deliberate user-mode page fault, and boots with the same and a fresh ext2 image. It also checks shell input limits, fills a directory, and verifies the stopped image with `e2fsck`. Look in `build/labs/lab-check/` for `boot.gdb.log`, the raw console transcripts, the kernel traces, and QEMU diagnostics. Each check uses its own temporary writable image. The automated check verifies the shared setup. Use the lab submissions and rubric to check student reasoning.
 
 ## Run the lab guest
 

@@ -1,39 +1,59 @@
-# Lab 9 · Eager and demand-zero allocation
+# Lab 9 · Compare ext2 and RAMFS
 
-In [Lab 3](<Lab 03.md>), a missing mapping outside a valid region caused a process to exit. This lab compares two ways to back a valid anonymous region with physical frames.
+Create, list, and reopen the same file under two filesystems. Compare what happens after reboot and explain how VFS routes the requests.
+
+**Practice.** [Exercise 9 · Hide an ext2 file without removing it](<exercises/Exercise 09.md>)
 
 ## Part A · Predict and run
 
-Read [vm-demo.c](../../user/bin/vm-demo.c). The program reserves 16 pages at `0x00900000`. In sparse mode it accesses pages 0, 7, and 15. In full mode it accesses every page. The first access to page 7 is a store. The first access to each other page is a load. The program checks zero fill and reads back its writes.
+Both builds boot from ext2. With `KANHA_WORK_FS=ext2`, `/work` is an ordinary directory on that image. With `KANHA_WORK_FS=ramfs`, VFS resolves the mount point to a new RAMFS directory tree.
 
-**Predict.** How many frames will back the region immediately after reservation, after the sparse access, and after the full access under each policy? Which first accesses should cause page faults?
+RAMFS allocates file data from the kernel heap. It has a 12 KiB limit per file and a 128 KiB data budget per mount. This workload uses a single short file.
 
-From the repository root, run both teaching builds.
+**Predict.** If you close and reopen the file before reboot, what will `cat` print in each build? What should the same command print after QEMU restarts with the same disk image?
 
-```sh
-cmake -S . -B build/vm-eager -DKANHA_TEACHING=ON -DKANHA_VM_POLICY=eager
-cmake --build build/vm-eager --parallel --target lab-vm
-cmake -S . -B build/vm-demand-zero -DKANHA_TEACHING=ON -DKANHA_VM_POLICY=demand-zero
-cmake --build build/vm-demand-zero --parallel --target lab-vm
-```
-
-Each build saves `summary.txt`, `memory.console`, and `memory.trace` under `lab-vm/`. The counts come from the process's page-table entries for this region. They cover data frames in that region. The stack, code, and page-table frames are outside the measurement.
-
-## Part B · Explain which faults can recover
+Run both profiles from the repository root. Keep the scheduler on round robin.
 
 ```sh
-awk '$2 ~ /^(anon-(reserve|map|fault)|user-page-fault|process-reaped)$/' \
-    build/vm-demand-zero/lab-vm/memory.trace
+cmake -S . -B build/rr-ext2 -DKANHA_TEACHING=ON -DKANHA_SCHEDULER=rr -DKANHA_WORK_FS=ext2
+cmake --build build/rr-ext2 --parallel --target lab-filesystem
+cmake -S . -B build/rr-ramfs -DKANHA_TEACHING=ON -DKANHA_SCHEDULER=rr -DKANHA_WORK_FS=ramfs
+cmake --build build/rr-ramfs --parallel --target lab-filesystem
 ```
 
-Match each `anon-reserve` to the corresponding `anon-map` records by PID. An address on `anon-map` identifies the start of a page. Its `reason` is 0 for an eager mapping, 1 for a user fault, or 2 when preparing a syscall buffer. On `anon-fault`, the address is the exact address that triggered the fault. Decode error codes 4 and 6 to distinguish the first load and the first store. Then find the later access outside the one-page reservation and trace it to the child's exit status 139. The shell continues running.
+Each run makes its own copy of the teaching disk. It runs the following workload, then reboots from that same copy and repeats the absolute `cat` command.
 
-Read [the page-fault handler](../../kernel/arch/x86/interrupts/exception.c) and [anonymous allocation](../../kernel/mm/anonymous.c). Explain how the kernel confirms the fault is in the reserved range, zeroes a frame, installs the mapping, and retries the instruction on return from the handler.
+```text
+mkdir /work/lab9
+writefile /work/lab9/note route-through-vfs
+cat /work/lab9/note
+ls /work/lab9
+cd /work/lab9
+cat ./note
+```
 
-## Part C · Predict what fork inherits
+The recordings are under `lab-filesystem/` in each build directory. Keep `summary.txt`, the before and after console and trace files, and the stopped `root.img`.
 
-Suppose the sparse workload calls `fork()` immediately after touching three pages. Predict how many frames back the child's region in each profile. In Kanha, the child inherits the reservation and receives private copies of the pages that were present. In the demand-zero profile, an untouched page stays unbacked until the child accesses it. Describe a test in which the child writes a different byte to an inherited page and the parent checks its own value after waiting.
+## Part B · Follow the write through each backend
 
-**Submit** a table of resident-frame counts for both workloads and both policies, one annotated recoverable page fault, and the trace evidence that the invalid access terminated only the child.
+Compare `before-reboot.trace` in each run. The `work-mounted` backend IDs are 0 for ext2 and 1 for RAMFS. Find the writer's `vfs-write` record with `offset=0` and `requested=17`, then match events using the writer's PID.
+
+- **ext2.** Match the `ext2-write` block number to both `ata-write-done` sectors for that 1 KiB block. Read the path from the stopped image with `debugfs`.
+- **RAMFS.** Match the VFS request to a `ramfs-write` event, then find the `ramfs-read` for the reopen. The kernel still reads executables from ext2, so ATA reads elsewhere in this trace are expected. Compare the stopped image with its seed.
+
+```sh
+debugfs -R 'cat /work/lab9/note' build/rr-ext2/lab-filesystem/root.img
+cmp build/rr-ramfs/lab-seed.img build/rr-ramfs/lab-filesystem/root.img
+```
+
+Read [the VFS interface](../../kernel/fs/vfs.h), [mount lookup](../../kernel/fs/vfs.c), [ext2](../../kernel/fs/ext2.c), and [RAMFS](../../kernel/fs/ramfs.c). Draw the path from lookup at `/work` to the selected adapter for create, write, and read.
+
+## Part C · Explain what the mount hides
+
+Suppose the ext2 directory at `/work` already contains a file when the RAMFS build boots. Predict what the guest sees under `/work`, what `debugfs` sees in the stopped disk, and what happens when you boot the ext2 build again with that disk. VFS installs the mount during boot. The disk directory remains underneath it.
+
+**Stretch.** Sketch a read-only backend exposing a single built-in file. Identify which callbacks it needs and which can be left unset. Explain how to test that the file can be read and that writes and new file creation fail.
+
+**Submit** both summaries, the pre-reboot reads, and one trace excerpt per backend. Explain which data survived, where it was stored, and what a mount does to path lookup.
 
 [Previous lab](<Lab 08.md>) · [Lab index](README.md) · [Next lab](<Lab 10.md>)

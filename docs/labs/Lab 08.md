@@ -1,39 +1,53 @@
-# Lab 8 · Block devices and cache policies
+# Lab 8 · Persistent storage
 
-Keep ext2 and the ATA disk fixed. Change only the cache replacement policy. Predict its effect on a known request sequence, then follow a real file read from ext2 to the disk.
+Follow the data block of a new file from the write syscall to the ATA driver. Compare an immediate read, a read after restarting the guest with the same disk, and a read after replacing the writable disk with a fresh copy.
 
-## Part A · Predict the evictions
+**Practice.** [Exercise 8 · The disappearing file](<exercises/Exercise 08.md>)
 
-The cache has 32 buffers. It uses an empty buffer first and skips buffers with active references. LRU chooses the eligible block used least recently. FIFO chooses the eligible block loaded earliest. The workload releases each buffer before requesting the next one.
+**Predict.** Which parts of this experiment depend on RAM, and which depend on the root disk image? Which disk contains the kernel? Which contains the new file?
 
-**Predict.** Start with an empty cache. Read blocks 64 through 95 in order, then read **64, 96, 64**. For each of the final three requests, write down hit or miss, any evicted block, and whether an ATA read is needed. Explain what happens to each policy's record of block 64 after the first hit.
+## Part A · Track one data block
 
-From the repository root, build both profiles using the same scheduler and filesystem settings.
+Start from a fresh lab image. Stop QEMU, run `lab-reset`, then launch `lab-run`. Then create the file and read it twice at the guest prompt.
 
-```sh
-cmake -S . -B build/cache-lru -DKANHA_TEACHING=ON -DKANHA_CACHE_DEMO=ON -DKANHA_CACHE_POLICY=lru -DKANHA_SCHEDULER=rr -DKANHA_WORK_FS=ext2
-cmake --build build/cache-lru --parallel --target lab-cache
-cmake -S . -B build/cache-fifo -DKANHA_TEACHING=ON -DKANHA_CACHE_DEMO=ON -DKANHA_CACHE_POLICY=fifo -DKANHA_SCHEDULER=rr -DKANHA_WORK_FS=ext2
-cmake --build build/cache-fifo --parallel --target lab-cache
+```text
+writefile /persist survives-reboot
+cat /persist
+cat /persist
 ```
 
-The read-only sequence runs before the ext2 mount. The kernel then resets the cache and boots normally. Each run saves `summary.txt`, `cache.trace`, and `cache.console` under `lab-cache/` in its build directory.
+In a host terminal, copy the trace before restarting QEMU.
 
 ```sh
-awk '$2 == "cache-demo-begin" {demo=1} demo {print} $2 == "cache-demo-end" {exit}' \
-    build/cache-lru/lab-cache/cache.trace
+cp build/labs/lab-trace.log build/labs/before-reboot.trace
 ```
 
-Repeat for FIFO. Compare each `cache-demo-request` with its `cache-hit` or `cache-miss`, any `cache-evict`, and the ATA events before the next request. Calculate the number of ATA sector reads saved in this sequence.
+Find the writer's `ext2-write` event. Record its PID, inode, and data block. For the same PID, find `ata-write-done` events with LBAs `2 × block` and `2 × block + 1`. This ext2 image uses 1,024-byte filesystem blocks, and ATA sectors are 512 bytes. The command also writes filesystem metadata. Use the `ext2-write` data block and PID to identify the sector events for the file's content.
 
-## Part B · Follow an ext2 file read
+Find that same block in each reader's `ext2-read` event. Look for `cache-hit` or `cache-miss` records for that PID and block. On a hit, the cache supplies that block without issuing an ATA read for it. There may be separate I/O for the program binary or filesystem metadata.
 
-The runner puts a small `/cache-note` file on a copy of the teaching disk before boot. After starting the shell, it runs `cat /cache-note` twice. Use the file block from `summary.txt` to find the two `ext2-read` events. Match each event's PID to the cache and ATA records for that read. A 1 KiB logical block numbered `n` maps to ATA sectors `2*n` and `2*n+1`. Find those two sectors on the first read and explain why the second read can return the same bytes from cache.
+## Part B · Inspect the image and reboot
 
-Read [the block-device interface](../../kernel/drivers/blockDevice.h), [the ATA adapter](../../kernel/drivers/ataBlock.c), [the block cache](../../kernel/fs/bcache.c), and [both replacement policies](../../kernel/fs/cachePolicy.c). Identify the layer that maps file offsets to blocks, the layer that decides whether to fetch a block, and the layer that maps a block to sectors.
+Quit QEMU with **Ctrl+A**, then **X**. On the host, run these read-only commands against the stopped guest's writable image.
 
-**Stretch.** Suppose the oldest loaded block still had a caller holding a reference when the FIFO miss arrived. Predict which block would be selected next. Explain why the cache protects a buffer with an active reference regardless of policy.
+```sh
+debugfs -R 'stat /persist' build/labs/lab-root.img
+debugfs -R 'blocks /persist' build/labs/lab-root.img
+debugfs -R 'cat /persist' build/labs/lab-root.img
+```
 
-**Submit** your predicted final three requests, the two measured summaries, and an annotated cold read and warm read for the same ext2 block.
+Match the inode and data block from `debugfs` to the writer's `ext2-write` row. Explain which on-disk metadata lets a fresh mount resolve the path to that inode.
+
+Boot again with `lab-run` and use `cat /persist`. It should print `survives-reboot`. Save this trace if you want to compare it. Stop QEMU, run `lab-reset`, boot again, and repeat `cat /persist`. The shell still boots and the file is absent. This demonstrates persistence across a normal QEMU restart with the same disk image.
+
+Read [the VFS dispatch](../../kernel/fs/vfs.c), [ext2 file I/O](../../kernel/fs/ext2.c), [the block cache](../../kernel/fs/bcache.c), and [the ATA driver](../../kernel/drivers/ata.c) alongside your trace.
+
+## Part C · Measure cache hits
+
+Add a cumulative cache-hit counter to `bcache.c`. Initialize it in `bcacheInitialize` and increment it in the hit path while the existing cache lock is held. Emit a new `cache-hit-total` trace event containing the block and the counter value. Rebuild, reset the disk, and repeat the write and two immediate reads. Use the PID and data block to identify hits attributable to each `cat`. Explain why the difference between two global counter values can include hits for other blocks.
+
+**Stretch.** Suppose the ATA trace shows writes for the file's data block, but a fresh mount cannot find its name. Explain how you would inspect the directory and inode in the stopped image to distinguish missing metadata from a failed data write.
+
+**Submit** the path-to-inode-to-sector mapping, the observations before and after reboot and reset, and two trace rows supporting your explanation of the cache counter.
 
 [Previous lab](<Lab 07.md>) · [Lab index](README.md) · [Next lab](<Lab 09.md>)

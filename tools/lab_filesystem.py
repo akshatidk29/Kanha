@@ -8,7 +8,7 @@ from lab import SEED, read_trace, run_commands
 from lab_exercise import debugfs
 
 
-DIR = "/work/lab7"
+DIR = "/work/lab9"
 NOTE = f"{DIR}/note"
 PAYLOAD = "route-through-vfs"
 BACKENDS = {"ext2": "0", "ramfs": "1"}
@@ -40,7 +40,7 @@ def check_trace(path, backend):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Record the Lab 7 filesystem workload")
+    parser = argparse.ArgumentParser(description="Record the Lab 9 filesystem workload")
     parser.add_argument("backend", choices=BACKENDS)
     parser.add_argument("scheduler")
     args = parser.parse_args()

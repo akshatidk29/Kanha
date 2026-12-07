@@ -58,6 +58,20 @@ int main(int argc, char **argv) {
             return receivePayload(0);
         if (strcmp(argv[1], "early") == 0)
             return receivePayload(1);
+        if (strcmp(argv[1], "hold") == 0) {
+            int writer = dup2(1, 15);
+            if (writer < 0 || close(1) != 0 || write(writer, "K", 1) != 1)
+                return 1;
+            sleep(80);
+            return close(writer) != 0;
+        }
+        if (strcmp(argv[1], "one") == 0) {
+            char value;
+            if (read(0, &value, 1) != 1 || value != 'K' || read(0, &value, 1) != 0)
+                return 1;
+            puts("pipe-demo: one byte followed by EOF");
+            return 0;
+        }
         if (strcmp(argv[1], "empty") == 0) {
             sleep(30);
             return 0;
@@ -70,6 +84,6 @@ int main(int argc, char **argv) {
             return 0;
         }
     }
-    puts("Usage: pipe-demo send|receive|expect-close|early|empty|eof");
+    puts("Usage: pipe-demo send|receive|expect-close|early|empty|eof|hold|one");
     return 1;
 }

@@ -14,6 +14,7 @@ CASES = [
     ("pipe-demo expect-close | pipe-demo early", "pipe-demo: writer saw closed reader"),
     ("pipe-demo empty | pipe-demo eof", "pipe-demo: EOF without data"),
     ("missing-ipc-command | pipe-demo eof", "pipe-demo: EOF without data"),
+    ("pipe-demo hold | pipe-demo one", "pipe-demo: one byte followed by EOF"),
 ]
 
 
@@ -41,7 +42,7 @@ def check_cases(trace):
         pipe_id = group[0][1]["id"]
         cases.append([(name, fields) for name, fields in group if fields.get("id") == pipe_id])
 
-    file_pipe, transfer, early, empty, failed = cases
+    file_pipe, transfer, early, empty, failed, duplicate = cases
     written = sum(int(fields["bytes"]) for name, fields in file_pipe if name == "pipe-write")
     read = sum(int(fields["bytes"]) for name, fields in file_pipe if name == "pipe-read")
     if written != len(NOTE) + 1 or read != written:
@@ -67,17 +68,22 @@ def check_cases(trace):
     closed = require_event(empty, "pipe-close-write", waiting, remaining=0)
     require_event(empty, "pipe-eof", require_event(empty, "pipe-read-wake", closed), used=0)
     require_event(failed, "pipe-eof", require_event(failed, "pipe-close-write", remaining=0), used=0)
+    read = require_event(duplicate, "pipe-read", bytes=1)
+    blocked = require_event(duplicate, "pipe-read-block", read, used=0)
+    closed = require_event(duplicate, "pipe-close-write", blocked, remaining=0)
+    require_event(duplicate, "pipe-eof", require_event(duplicate, "pipe-read-wake", closed), used=0)
     return [
         "Shell pipeline transferred the complete ext2 file.",
         f"A {capacity}-byte pipe transferred 768 ordered bytes. Both blocked tasks woke and made progress.",
         f"Closing the reader early returned a partial write of {broken[0]} bytes, then a failed write.",
         "Closing the last writer woke the empty reader, which received EOF.",
         "A failed pipeline stage released its descriptors and the other stage received EOF.",
+        "EOF followed the final duplicated-writer close.",
     ]
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Record the Lab 10 IPC workloads")
+    parser = argparse.ArgumentParser(description="Record the Lab 7 IPC workloads")
     parser.parse_args()
     logs = Path("lab-ipc")
     logs.mkdir(exist_ok=True)

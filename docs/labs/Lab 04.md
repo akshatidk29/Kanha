@@ -1,73 +1,41 @@
-# Lab 4 · Timer interrupts and scheduling
+# Lab 4 · Eager and demand-zero allocation
 
-Two runnable tasks can take turns because a task yields or because the timer gives the scheduler a chance to switch. Use the same two-process workload in both cases.
+In [Lab 3](<Lab 03.md>), a missing mapping outside a valid region caused a process to exit. This lab compares two ways to back a valid anonymous region with physical frames.
 
-Use the default round-robin build (`-DKANHA_SCHEDULER=rr`) for this lab.
+**Practice.** [Exercise 4 · Same virtual address, private bytes](<exercises/Exercise 04.md>)
 
-**Predict.** If both workers remove `yield()` and keep doing CPU work, can the child still run before the parent finishes its work? Does every timer interrupt reach the context switch?
+## Part A · Predict and run
 
-## Part A · Compare yielding with preemption
+Read [vm-demo.c](../../user/bin/vm-demo.c). The program reserves 16 pages at `0x00900000`. In sparse mode it accesses pages 0, 7, and 15. In full mode it accesses every page. The first access to page 7 is a store. The first access to each other page is a load. The program checks zero fill and reads back its writes.
 
-Create `user/bin/sched-demo.c` in your lab working copy.
+**Predict.** How many frames will back the region immediately after reservation, after the sparse access, and after the full access under each policy? Which first accesses should cause page faults?
 
-```c
-#include "stdio.h"
-#include "ulib.h"
-
-int main(void) {
-    int child = fork();
-    if (child < 0)
-        return 1;
-
-    for (int round = 1; round <= 3; ++round) {
-        printf("%s round %d\n", child ? "parent" : "child", round);
-        for (volatile unsigned work = 0; work < 15000000u; ++work) {
-        }
-        yield();
-    }
-
-    if (child)
-        return waitpid(child, 0, 0) == child ? 0 : 1;
-    return 0;
-}
-```
-
-In [CMakeLists.txt](../../CMakeLists.txt), add `build_user_program(sched-demo)` next to `build_user_program(fault)` inside the teaching-only block. With QEMU stopped, run `lab-reset` to rebuild and install the program, then launch `lab-run` and enter `sched-demo` at the Kanha prompt.
-
-Record the output and find the parent and child PIDs using the fork and reap records from Lab 2. Remove `yield()` from the worker loop, rerun the experiment with a fresh teaching image, and compare the output. The parent also calls `waitpid` after its own loop, so child output that appears only after the parent's final round is insufficient evidence of preemption during the loop.
-
-## Part B · Follow a timer-driven switch
-
-In [scheduler.c](../../kernel/task/scheduler.c), locate the `sched-quantum` event at the periodic timer decision and the `sched-dispatch` event just before `switchContext`. The first event shows the running thread at the timer decision. The second shows the incoming thread. A `sched-ready` record can show the outgoing thread joining the end of the ready queue.
-
-Run the CPU-bound version again. Filter the trace to find the periodic decision and the observed handoff.
+From the repository root, run both teaching builds.
 
 ```sh
-awk '$2 ~ /^(sched-quantum|sched-ready|sched-dispatch|process-exit|process-reaped)$/' \
-    build/labs/lab-trace.log
+cmake -S . -B build/vm-eager -DKANHA_TEACHING=ON -DKANHA_VM_POLICY=eager
+cmake --build build/vm-eager --parallel --target lab-vm
+cmake -S . -B build/vm-demand-zero -DKANHA_TEACHING=ON -DKANHA_VM_POLICY=demand-zero
+cmake --build build/vm-demand-zero --parallel --target lab-vm
 ```
 
-Sketch one observed path from [the PIT interrupt handler](../../kernel/arch/x86/hardware/timer.c) through `schedulerTimer` and `yield` to [the assembly context switch](../../kernel/task/switch.asm). A quantum event marks a scheduling opportunity and can occur when the current task has no runnable successor. A dispatch records a handoff, including handoffs to or from idle. Use TID 0 to identify the idle thread.
+Each build saves `summary.txt`, `memory.console`, and `memory.trace` under `lab-vm/`. The counts come from the process's page-table entries for this region. They cover data frames in that region. The stack, code, and page-table frames are outside the measurement.
 
-**Stretch.** In [the round-robin module](../../kernel/task/policy/roundRobin.c), change `TIME_QUANTUM` from 100 to 25 and repeat the same CPU-bound workload. Predict the spacing between periodic decision opportunities in ticks. If the workload finishes before either worker is preempted, increase the same loop bound in both runs. Use the trace to compare event order and tick spacing.
-
-## Part C · Measure elapsed guest time
-
-With QEMU stopped, save any traces or guest files you need, then run `lab-reset` and `lab-run` to install the timing programs. Predict what will change when you request 150 ms of sleep instead of 50 ms. Run these commands at the Kanha prompt.
-
-```text
-time sleepdemo 50
-time sleepdemo 150
-```
-
-`time` reports ticks from just before it forks until it has reaped the child. That interval includes loading the command, sleeping, waiting to run, and exiting. At the nominal PIT rate of 1000 Hz, one delivered tick represents about 1 ms of guest time. The result has tick granularity and can vary between runs. Compare guest ticks within the experiment.
+## Part B · Explain which faults can recover
 
 ```sh
-awk '$2 ~ /^thread-(sleep|wake|resume)$/' build/labs/lab-trace.log
+awk '$2 ~ /^(anon-(reserve|map|fault)|user-page-fault|process-reaped)$/' \
+    build/vm-demand-zero/lab-vm/memory.trace
 ```
 
-Match each set of records by `tid`. The `pid` on `thread-wake` belongs to the process interrupted by the timer. Subtract the sleep tick from the wake tick to measure the time until the task becomes runnable. Subtract the wake tick from the resume tick to measure how long it then waits for the CPU. Compare their sum with the elapsed ticks printed by `time` and explain where the other ticks can come from. The trace shows the low 32 bits of the guest clock. The [user timer library](../../user/lib/timer.h) reads the full 64-bit count through `SYS_TIMER_TICKS`.
+Match each `anon-reserve` to the corresponding `anon-map` records by PID. An address on `anon-map` identifies the start of a page. Its `reason` is 0 for an eager mapping, 1 for a user fault, or 2 when preparing a syscall buffer. On `anon-fault`, the address is the exact address that triggered the fault. Decode error codes 4 and 6 to distinguish the first load and the first store. Then find the later access outside the one-page reservation and trace it to the child's exit status 139. The shell continues running.
 
-**Submit** the two console runs from Part A, one annotated timer-to-switch sequence from Part B, and the two timing results from Part C. Explain how you distinguished a voluntary yield, a periodic scheduling opportunity, and a context switch. For each timing result, identify when the task became runnable and when it ran again.
+Read [the page-fault handler](../../kernel/arch/x86/interrupts/exception.c) and [anonymous allocation](../../kernel/mm/anonymous.c). Explain how the kernel confirms the fault is in the reserved range, zeroes a frame, installs the mapping, and retries the instruction on return from the handler.
+
+## Part C · Predict what fork inherits
+
+Suppose the sparse workload calls `fork()` immediately after touching three pages. Predict how many frames back the child's region in each profile. In Kanha, the child inherits the reservation and receives private copies of the pages that were present. In the demand-zero profile, an untouched page stays unbacked until the child accesses it. Describe a test in which the child writes a different byte to an inherited page and the parent checks its own value after waiting.
+
+**Submit** a table of resident-frame counts for both workloads and both policies, one annotated recoverable page fault, and the trace evidence that the invalid access terminated only the child.
 
 [Previous lab](<Lab 03.md>) · [Lab index](README.md) · [Next lab](<Lab 05.md>)

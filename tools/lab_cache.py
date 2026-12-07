@@ -83,7 +83,7 @@ def check_file(events, block):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Record the Lab 8 cache workloads")
+    parser = argparse.ArgumentParser(description="Record the Lab 10 cache workloads")
     parser.add_argument("policy", choices=POLICIES)
     policy = parser.parse_args().policy
     logs = Path("lab-cache")

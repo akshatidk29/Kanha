@@ -2,6 +2,8 @@
 
 Run the same workload under round robin (RR) and first-come, first-served (FCFS). Use guest ticks to explain the effect of timer preemption on two CPU-bound workers and a sleeping task.
 
+**Practice.** [Exercise 6 · Identify the scheduler from its decisions](<exercises/Exercise 06.md>)
+
 ## Part A · Predict and run
 
 Read [sched-compare.c](../../user/bin/sched-compare.c). CPU-A forks a sleeper, yields so it can start, and then forks CPU-B. Both CPU workers execute the same bounded loop. The sleeper asks for 50 ms and then exits once it gets CPU time again.

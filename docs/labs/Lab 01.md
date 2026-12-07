@@ -2,6 +2,8 @@
 
 Follow control from the BIOS to the boot sector, then from the bootloader to the kernel. You will see a change in CPU mode, a change in address translation, and the handoff of the BIOS memory map.
 
+**Practice.** [Exercise 1 · The disappearing low alias](<exercises/Exercise 01.md>)
+
 **Predict.** When the kernel jumps to its higher-half entry, can the same physical memory also still be reached through its original low address? What would happen if the kernel removed the low mapping before jumping?
 
 ## Part A · Observe the four checkpoints

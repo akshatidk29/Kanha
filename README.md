@@ -37,14 +37,14 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 * **POSIX Process Primitives**:
   * `fork()`: Duplicates caller address space and registers for child execution.
   * `exec()`: Replaces process image, copies arguments into kernel memory, and builds user stack with `argc` and `argv`.
-  * `waitpid()`: Blocks until child process terminates, retrieves exit code, and reaps memory.
+  * `waitpid()`: Waits for child termination, retrieves its exit code, and reaps it. The current wait loop yields between checks.
 * Process termination exits all sibling threads.
 
 ### Storage and Filesystem
 * **ATA PIO Driver**: PIO IDE driver on Primary ATA bus.
 * **Block Buffer Cache**: Write-through cache over a 1 KiB block-device interface. LRU is the default, with FIFO selectable via `-DKANHA_CACHE_POLICY=fifo`.
 * **Virtual File System (VFS)**: Shared path lookup, a directory tree, mount points, and filesystem operations.
-* **ext2 Filesystem**: Full persistent on-disk ext2 driver.
+* **ext2 Filesystem**: Teaching ext2 driver for the provided 1 KiB-block image, with writes to 12 direct blocks and direct-file truncation.
 * **RAMFS**: Volatile in-memory files and directories at `/work` with `-DKANHA_WORK_FS=ramfs`. The default `ext2` profile keeps `/work` on disk.
 
 ### System Calls
@@ -75,12 +75,11 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 * Included binaries:
   * `/bin/shell`: Interactive shell with argument parsing and two-command pipelines.
   * `/bin/ls`: Directory listing utility supporting path arguments.
-  * `/bin/cat`: Print contents of a file to stdout.
+  * `/bin/cat`: Copy a file or standard input to stdout.
   * `/bin/touch`: Create an empty file.
   * `/bin/mkdir`: Create a directory.
-  * `/bin/writefile`: Write text arguments to a file.
+  * `/bin/writefile`: Replace a file with the supplied text and a newline.
   * `/bin/time`: Run a command and report its elapsed guest ticks and exit status.
-  * `/bin/hello`: Simple test binary.
   * `/bin/help`: Display available commands.
 
 <br>
@@ -91,19 +90,9 @@ Kanha is a 32-bit x86 monolithic operating system kernel written from scratch in
 
 ## Teaching Labs
 
-The [five teaching labs](docs/labs/README.md) follow Kanha in QEMU from BIOS boot through processes, virtual memory, timer-driven scheduling, and ext2 persistence. They include an optional teaching build, GDB and trace exercises, and an [instructor guide](<docs/labs/Instructor Guide.md>).
+The [ten teaching labs](docs/labs/README.md) follow Kanha in QEMU from BIOS boot through memory, scheduling, pipes, and persistent storage. Each lab includes a transfer exercise. The [instructor guide](<docs/labs/Instructor Guide.md>) provides evidence and grading guidance.
 
-The [disappearing file exercise](docs/labs/Exercise.md) uses reproducible QEMU recordings and ext2 images to investigate two cases with the same shell error.
-
-[Lab 6](<docs/labs/Lab 06.md>) uses `lab-schedule` to run the same workload under both policies and measure response time and the sleeper's wait for the CPU.
-
-[Lab 7](<docs/labs/Lab 07.md>) uses `lab-filesystem` to run the same file commands on ext2 and RAMFS and compare what survives reboot.
-
-[Lab 8](<docs/labs/Lab 08.md>) uses `lab-cache` to compare LRU and FIFO on the same requests and trace an ext2 read to ATA sectors.
-
-[Lab 9](<docs/labs/Lab 09.md>) uses `lab-vm` to compare eager and demand-zero allocation on the same anonymous region.
-
-[Lab 10](<docs/labs/Lab 10.md>) uses `lab-ipc` to trace blocking and wakeups in a two-command shell pipeline.
+The ten labs each link to a [standalone exercise](docs/labs/exercises/README.md). In [Exercise 8 · The disappearing file](<docs/labs/exercises/Exercise 08.md>), students use QEMU recordings and stopped ext2 images to diagnose two cases with the same shell error.
 
 ## Building and Running
 

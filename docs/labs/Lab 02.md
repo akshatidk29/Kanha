@@ -2,6 +2,8 @@
 
 Follow the shell as it launches `cat`, then use the trace to distinguish the parent's activity from the child's. The relevant code is in [the shell](../../user/bin/shell.c), [user syscall wrappers](../../user/lib/ulib.c), [the interrupt stubs](../../kernel/arch/x86/interrupts/isr.asm), [the syscall dispatcher](../../kernel/syscall/syscall.c), and [process management](../../kernel/task/process.c).
 
+**Practice.** [Exercise 2 · Two launches, two outcomes](<exercises/Exercise 02.md>)
+
 **Predict.** What will `fork` return in the parent and in the child? When can the parent finish waiting for the child? Which PID opens `/note`?
 
 ## Part A · Observe one command
