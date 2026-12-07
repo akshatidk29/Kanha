@@ -7,6 +7,7 @@
 #include "fs/vfs.h"
 
 #define EXT2_MAGIC 0xEF53
+#define EXT2_FEATURE_INCOMPAT_FILETYPE 0x0002
 
 // File Types
 #define EXT2_S_IFREG  0x8000
