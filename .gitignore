@@ -3,3 +3,4 @@ build/
 
 *.img
 *.drawio
+!paper/images/paper-figures.drawio

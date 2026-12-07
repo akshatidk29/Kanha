@@ -1,0 +1,25 @@
+figure,workload,policy,metric,value,unit
+scheduling,sched-compare,RR,CPU-B first response,24,guest ticks
+scheduling,sched-compare,RR,Sleeper wake to resume,187,guest ticks
+scheduling,sched-compare,FCFS,CPU-B first response,577,guest ticks
+scheduling,sched-compare,FCFS,Sleeper wake to resume,1116,guest ticks
+virtual memory,sparse,eager,after reservation,16,resident frames
+virtual memory,sparse,eager,after access,16,resident frames
+virtual memory,full,eager,after reservation,16,resident frames
+virtual memory,full,eager,after access,16,resident frames
+virtual memory,sparse,demand-zero,after reservation,0,resident frames
+virtual memory,sparse,demand-zero,after access,3,resident frames
+virtual memory,full,demand-zero,after reservation,0,resident frames
+virtual memory,full,demand-zero,after access,16,resident frames
+cache,original,LRU,hits,2,count
+cache,original,LRU,misses,33,count
+cache,original,LRU,ATA reads,66,count
+cache,original,FIFO,hits,1,count
+cache,original,FIFO,misses,34,count
+cache,original,FIFO,ATA reads,68,count
+cache,one request changed,LRU,hits,1,count
+cache,one request changed,LRU,misses,34,count
+cache,one request changed,LRU,ATA reads,68,count
+cache,one request changed,FIFO,hits,2,count
+cache,one request changed,FIFO,misses,33,count
+cache,one request changed,FIFO,ATA reads,66,count
