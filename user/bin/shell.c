@@ -35,7 +35,8 @@ static int getCmdLine(char *buf, size_t maxLen) {
     currentDraft[0] = '\0';
 
     size_t i = 0;
-    while (i < maxLen - 1) {
+    int tooLong = 0;
+    while (1) {
         char c = getchar();
         if (c == '\r' || c == '\n') {
             break;
@@ -45,6 +46,8 @@ static int getCmdLine(char *buf, size_t maxLen) {
             putchar('\n');
             buf[0] = '\0';
             return -1;
+        } else if (tooLong) {
+            continue;
         } else if (c == 4) { // Ctrl+D
             if (i == 0) {
                 return -2;
@@ -105,8 +108,15 @@ static int getCmdLine(char *buf, size_t maxLen) {
                 putchar('\b');
             }
         } else if (c >= 32 && c <= 126) {
-            buf[i++] = c;
+            if (i == maxLen - 1)
+                tooLong = 1;
+            else
+                buf[i++] = c;
         }
+    }
+    if (tooLong) {
+        puts("Command line is too long");
+        return -1;
     }
     buf[i] = '\0';
     return (int)i;
@@ -115,7 +125,7 @@ static int getCmdLine(char *buf, size_t maxLen) {
 static int parseArgs(char *cmd, char *argv[]) {
     int argc = 0;
 
-    while (*cmd != '\0' && argc < MAX_ARGS - 1) {
+    while (*cmd != '\0') {
         while (*cmd == ' ' || *cmd == '\t') {
             cmd++;
         }
@@ -123,6 +133,10 @@ static int parseArgs(char *cmd, char *argv[]) {
             break;
         }
 
+        if (argc == MAX_ARGS - 1) {
+            puts("Too many command arguments");
+            return -1;
+        }
         argv[argc++] = cmd;
 
         // end of token
@@ -176,7 +190,11 @@ static int forkStage(char *argv[], int ends[2], int output) {
 static void runPipeline(char *left, char *right) {
     char *leftArgs[MAX_ARGS];
     char *rightArgs[MAX_ARGS];
-    if (!parseArgs(left, leftArgs) || !parseArgs(right, rightArgs)) {
+    int leftCount = parseArgs(left, leftArgs);
+    int rightCount = parseArgs(right, rightArgs);
+    if (leftCount < 0 || rightCount < 0)
+        return;
+    if (!leftCount || !rightCount) {
         puts("Pipeline needs two commands");
         return;
     }
@@ -257,7 +275,7 @@ int main(void) {
         char *argv[MAX_ARGS];
         int argc = parseArgs(input, argv);
 
-        if (argc == 0) {
+        if (argc <= 0) {
             continue;
         }
 

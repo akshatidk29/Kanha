@@ -193,6 +193,36 @@ def check_trace(path):
     find("process-reaped", index, pid=parent, child=fault["pid"], status=139)
 
 
+def check_disk_integrity(root, logs):
+    path = "/integrity"
+    payload = "0123456789" * 8
+    overflow = "x" * 160
+    excess_args = " ".join(["word"] * 15)
+    commands = [
+        (f"mkdir {path}", None),
+        (f"writefile {path}/note {payload}", None),
+        (f"cat {path}/note", payload),
+        (f"touch /overlong {overflow}", "Command line is too long"),
+        (f"touch /too-many {excess_args}", "Too many command arguments"),
+        ("cat /overlong", "cat: cannot open /overlong"),
+        ("cat /too-many", "cat: cannot open /too-many"),
+        ("pwd", "/"),
+    ]
+    commands.extend((f"touch {path}/lesson-{index:02d}-abcdefghijklmnopq", None)
+                    for index in range(32))
+    trace = run_commands(root, logs, "integrity", commands)
+    outcomes = [fields["ok"] for event, fields in read_trace(trace) if event == "vfs-create"]
+    if outcomes != ["1"] * 29 + ["0"] * 5:
+        raise RuntimeError(f"Unexpected create results when filling an ext2 directory; see {trace}")
+
+    report = logs / "e2fsck.log"
+    result = subprocess.run(["e2fsck", "-fn", root], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, timeout=30)
+    report.write_text(result.stdout)
+    if result.returncode:
+        raise RuntimeError(f"Guest writes left ext2 metadata errors; see {report.resolve()}")
+
+
 def check():
     logs = Path("lab-check")
     logs.mkdir(exist_ok=True)
@@ -216,9 +246,10 @@ def check():
                                            stderr=subprocess.DEVNULL, timeout=10)
         if contents != b"x\n":
             raise RuntimeError("A shorter replacement did not survive reboot with the correct size")
+        check_disk_integrity(root, logs)
         shutil.copyfile(SEED, root)
         run_commands(root, logs, "fresh-disk", [("cat /note", "cat: cannot open /note")])
-    print("Passed boot checkpoints, trace, user fault recovery, and disk persistence checks.")
+    print("Passed boot checkpoints, trace, user fault recovery, shell input, disk persistence, and ext2 integrity checks.")
 
 
 def main():

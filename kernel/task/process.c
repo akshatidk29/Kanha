@@ -425,7 +425,7 @@ struct Process *processFork(struct SyscallFrame *parentFrame) {
 }
 
 #define MAX_EXEC_ARGS 16
-#define MAX_EXEC_ARG_LEN 64
+#define MAX_EXEC_ARG_BYTES 1024
 
 int processExec(struct SyscallFrame *frame, const char *path, const char **argv) {
     if (!frame || !path)
@@ -443,21 +443,27 @@ int processExec(struct SyscallFrame *frame, const char *path, const char **argv)
         return -1;
 
     // Buffer arguments into kernel memory before modifying user address space
-    char kargs[MAX_EXEC_ARGS][MAX_EXEC_ARG_LEN];
+    char argBytes[MAX_EXEC_ARG_BYTES];
+    char *kargs[MAX_EXEC_ARGS];
+    size_t remaining = sizeof(argBytes);
     int argc = 0;
 
     if (argv) {
-        while (argc < MAX_EXEC_ARGS) {
+        for (;;) {
             if (userPrepareRange(&proc->addressSpace, &argv[argc], sizeof(argv[argc]), 0) != 0)
                 return -1;
             const char *arg = argv[argc];
             if (!arg)
                 break;
-            if (userPrepareString(&proc->addressSpace, arg) != 0)
+            if (argc == MAX_EXEC_ARGS || userPrepareString(&proc->addressSpace, arg) != 0)
                 return -1;
-            strncpy(kargs[argc], arg, MAX_EXEC_ARG_LEN - 1);
-            kargs[argc][MAX_EXEC_ARG_LEN - 1] = '\0';
-            argc++;
+
+            size_t length = strlen(arg) + 1;
+            if (length > remaining)
+                return -1;
+            kargs[argc] = argBytes + sizeof(argBytes) - remaining;
+            memcpy(kargs[argc++], arg, length);
+            remaining -= length;
         }
     }
 
