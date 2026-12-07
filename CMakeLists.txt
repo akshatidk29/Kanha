@@ -9,7 +9,6 @@ project(Kanha
 
 set(CMAKE_ASM_NASM_FLAGS "-f elf32")
 set(CMAKE_C_FLAGS "-m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables")
-set(CMAKE_EXE_LINKER_FLAGS "-no-pie -nostdlib -Wl,-m,elf_i386 -Wl,-T,${CMAKE_SOURCE_DIR}/linker/linker.ld -Wl,--oformat=elf32-i386")
 
 set(BUILD_DIR ${CMAKE_BINARY_DIR})
 option(KANHA_TEACHING "Build Kanha's QEMU teaching tools and kernel trace" OFF)
@@ -37,7 +36,7 @@ set(cachePolicy_fifo cacheFifo)
 if(NOT DEFINED cachePolicy_${KANHA_CACHE_POLICY})
     message(FATAL_ERROR "Unknown Kanha cache policy '${KANHA_CACHE_POLICY}'")
 endif()
-option(KANHA_CACHE_DEMO "Run the Lab 8 cache workload before mounting ext2" OFF)
+option(KANHA_CACHE_DEMO "Run the Lab 10 cache workload before mounting ext2" OFF)
 if(KANHA_CACHE_DEMO AND NOT KANHA_TEACHING)
     message(FATAL_ERROR "The cache demo requires KANHA_TEACHING")
 endif()
@@ -53,6 +52,7 @@ add_custom_command(
     COMMAND nasm -f elf32 ${CMAKE_SOURCE_DIR}/user/lib/crt0.asm -o ${BUILD_DIR}/userCrt0.o
     DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/crt0.asm
     COMMENT "Building user crt0.o"
+    VERBATIM
 )
 
 add_custom_command(
@@ -60,13 +60,15 @@ add_custom_command(
     COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/stdio.c -o ${BUILD_DIR}/userStdio.o
     DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/stdio.c ${CMAKE_SOURCE_DIR}/user/lib/stdio.h
     COMMENT "Building user stdio.o"
+    VERBATIM
 )
 
 add_custom_command(
     OUTPUT ${BUILD_DIR}/userUlib.o
     COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/ulib.c -o ${BUILD_DIR}/userUlib.o
-    DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/ulib.c ${CMAKE_SOURCE_DIR}/user/lib/ulib.h ${CMAKE_SOURCE_DIR}/kernel/syscall/syscallNum.h
+    DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/ulib.c ${CMAKE_SOURCE_DIR}/user/lib/ulib.h ${CMAKE_SOURCE_DIR}/kernel/syscall/syscallNum.h ${CMAKE_SOURCE_DIR}/kernel/syscall/openFlags.h
     COMMENT "Building user ulib.o"
+    VERBATIM
 )
 
 add_custom_command(
@@ -74,6 +76,7 @@ add_custom_command(
     COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/string.c -o ${BUILD_DIR}/userString.o
     DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/string.c ${CMAKE_SOURCE_DIR}/user/lib/string.h
     COMMENT "Building user string.o"
+    VERBATIM
 )
 
 add_custom_command(
@@ -81,6 +84,7 @@ add_custom_command(
     COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/timer.c -o ${BUILD_DIR}/userTimer.o
     DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/timer.c ${CMAKE_SOURCE_DIR}/user/lib/timer.h ${CMAKE_SOURCE_DIR}/kernel/syscall/syscallNum.h
     COMMENT "Building user timer.o"
+    VERBATIM
 )
 
 set(USER_COMMON_OBJS
@@ -100,6 +104,7 @@ macro(build_user_program name)
         COMMAND objcopy -O binary ${BUILD_DIR}/${name}.elf ${USER_BIN_DIR}/${name}
         DEPENDS ${CMAKE_SOURCE_DIR}/user/bin/${name}.c ${USER_COMMON_OBJS} ${CMAKE_SOURCE_DIR}/user/lib/user.ld
         COMMENT "Building user program ${name}"
+        VERBATIM
     )
     list(APPEND USER_PROGRAMS ${USER_BIN_DIR}/${name})
 endmacro()
@@ -147,6 +152,7 @@ else()
         COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/populateDisk.py ${DISK_IMAGE} ${BUILD_DIR}/bin
         DEPENDS ${USER_PROGRAMS}
         COMMENT "Installing user binaries into disk.img (/bin)"
+        VERBATIM
     )
 endif()
 
@@ -193,6 +199,11 @@ add_executable(kernel.elf
     kernel/fs/ramfs.c
 )
 
+target_link_options(kernel.elf PRIVATE
+    -no-pie -nostdlib -Wl,-m,elf_i386 "-Wl,-T,${CMAKE_SOURCE_DIR}/linker/linker.ld" -Wl,--oformat=elf32-i386
+)
+set_property(TARGET kernel.elf APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/linker/linker.ld")
+
 target_compile_definitions(kernel.elf PRIVATE KANHA_SCHEDULER_POLICY=${schedulerPolicy_${KANHA_SCHEDULER}})
 target_compile_definitions(kernel.elf PRIVATE KANHA_CACHE_POLICY=${cachePolicy_${KANHA_CACHE_POLICY}})
 if(KANHA_VM_POLICY STREQUAL "demand-zero")
@@ -221,6 +232,7 @@ target_include_directories(kernel.elf
 add_custom_command(TARGET kernel.elf POST_BUILD
     COMMAND objcopy -O binary $<TARGET_FILE:kernel.elf> ${BUILD_DIR}/kernel.bin
     COMMENT "Converting kernel.elf to kernel.bin"
+    VERBATIM
 )
 
 add_custom_command(TARGET kernel.elf POST_BUILD
@@ -228,12 +240,14 @@ add_custom_command(TARGET kernel.elf POST_BUILD
                     ${BUILD_DIR}/kernel.bin
                     ${BUILD_DIR}/header.bin
     COMMENT "Generating header.bin"
+    VERBATIM
 )
 
 
 add_custom_command(OUTPUT ${BUILD_DIR}/boot.bin
     COMMAND nasm -f bin ${CMAKE_SOURCE_DIR}/boot/boot.asm -o ${BUILD_DIR}/boot.bin
     DEPENDS ${CMAKE_SOURCE_DIR}/boot/boot.asm
+    VERBATIM
 )
 
 # Final image
@@ -245,6 +259,7 @@ add_custom_target(kanha.img ALL
                     ${BUILD_DIR}/kanha.img
     DEPENDS kernel.elf ${BUILD_DIR}/boot.bin populateDisk
     COMMENT "Building Kanha"
+    VERBATIM
 )
 
 if(KANHA_TEACHING)
