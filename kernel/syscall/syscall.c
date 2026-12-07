@@ -266,7 +266,7 @@ static int sysSpawn(const char* path){
     if (prepareUserPath(path) != 0)
         return -1;
     struct Process *proc = processSpawn(path);
-    return proc ? proc->pid : -1;
+    return proc ? (int)proc->pid : -1;
 }
 
 static int sysFork(struct SyscallFrame *frame) {

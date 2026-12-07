@@ -13,12 +13,12 @@ int heapInitialize(void){
 
     uint32_t kpd = getKernelPageDirectory();
 
-    for(int i = 0; i < HEAP_NUM_PAGES; i++){
+    for(uint32_t i = 0; i < HEAP_NUM_PAGES; i++){
 
         uint32_t frame = pmmAllocateFrame();
 
         if(frame == 0){
-            for(int j = 0; j < i; j++){
+            for(uint32_t j = 0; j < i; j++){
                 uint32_t paddr = 0;
                 if(getPhysicalAddress(kpd, KERNEL_DYNAMIC_START + j * PAGE_SIZE, &paddr) == 0){
                     pmmDeallocateFrame(paddr);
@@ -30,7 +30,7 @@ int heapInitialize(void){
 
         if(mapPage(kpd, KERNEL_DYNAMIC_START + i * PAGE_SIZE, frame, PAGE_WRITABLE) != 0){
             pmmDeallocateFrame(frame);
-            for(int j = 0; j < i; j++){
+            for(uint32_t j = 0; j < i; j++){
                 uint32_t paddr = 0;
                 if(getPhysicalAddress(kpd, KERNEL_DYNAMIC_START + j * PAGE_SIZE, &paddr) == 0){
                     pmmDeallocateFrame(paddr);

@@ -57,33 +57,37 @@ add_custom_command(
 
 add_custom_command(
     OUTPUT ${BUILD_DIR}/userStdio.o
-    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/stdio.c -o ${BUILD_DIR}/userStdio.o
+    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -MMD -MF "${BUILD_DIR}/userStdio.d" -MQ "${BUILD_DIR}/userStdio.o" -c ${CMAKE_SOURCE_DIR}/user/lib/stdio.c -o ${BUILD_DIR}/userStdio.o
     DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/stdio.c ${CMAKE_SOURCE_DIR}/user/lib/stdio.h
     COMMENT "Building user stdio.o"
+    DEPFILE "${BUILD_DIR}/userStdio.d"
     VERBATIM
 )
 
 add_custom_command(
     OUTPUT ${BUILD_DIR}/userUlib.o
-    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/ulib.c -o ${BUILD_DIR}/userUlib.o
+    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -MMD -MF "${BUILD_DIR}/userUlib.d" -MQ "${BUILD_DIR}/userUlib.o" -c ${CMAKE_SOURCE_DIR}/user/lib/ulib.c -o ${BUILD_DIR}/userUlib.o
     DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/ulib.c ${CMAKE_SOURCE_DIR}/user/lib/ulib.h ${CMAKE_SOURCE_DIR}/kernel/syscall/syscallNum.h ${CMAKE_SOURCE_DIR}/kernel/syscall/openFlags.h
     COMMENT "Building user ulib.o"
+    DEPFILE "${BUILD_DIR}/userUlib.d"
     VERBATIM
 )
 
 add_custom_command(
     OUTPUT ${BUILD_DIR}/userString.o
-    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/string.c -o ${BUILD_DIR}/userString.o
+    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -MMD -MF "${BUILD_DIR}/userString.d" -MQ "${BUILD_DIR}/userString.o" -c ${CMAKE_SOURCE_DIR}/user/lib/string.c -o ${BUILD_DIR}/userString.o
     DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/string.c ${CMAKE_SOURCE_DIR}/user/lib/string.h
     COMMENT "Building user string.o"
+    DEPFILE "${BUILD_DIR}/userString.d"
     VERBATIM
 )
 
 add_custom_command(
     OUTPUT ${BUILD_DIR}/userTimer.o
-    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/lib/timer.c -o ${BUILD_DIR}/userTimer.o
+    COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -MMD -MF "${BUILD_DIR}/userTimer.d" -MQ "${BUILD_DIR}/userTimer.o" -c ${CMAKE_SOURCE_DIR}/user/lib/timer.c -o ${BUILD_DIR}/userTimer.o
     DEPENDS ${CMAKE_SOURCE_DIR}/user/lib/timer.c ${CMAKE_SOURCE_DIR}/user/lib/timer.h ${CMAKE_SOURCE_DIR}/kernel/syscall/syscallNum.h
     COMMENT "Building user timer.o"
+    DEPFILE "${BUILD_DIR}/userTimer.d"
     VERBATIM
 )
 
@@ -99,11 +103,12 @@ macro(build_user_program name)
     add_custom_command(
         OUTPUT ${USER_BIN_DIR}/${name}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${USER_BIN_DIR}
-        COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -c ${CMAKE_SOURCE_DIR}/user/bin/${name}.c -o ${BUILD_DIR}/${name}.o
+        COMMAND gcc -m32 -ffreestanding -g -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -I${CMAKE_SOURCE_DIR}/user/lib -I${CMAKE_SOURCE_DIR}/kernel/syscall -MMD -MF "${BUILD_DIR}/${name}.d" -MQ "${USER_BIN_DIR}/${name}" -c ${CMAKE_SOURCE_DIR}/user/bin/${name}.c -o ${BUILD_DIR}/${name}.o
         COMMAND ld -m elf_i386 -T ${CMAKE_SOURCE_DIR}/user/lib/user.ld -no-pie ${USER_COMMON_OBJS} ${BUILD_DIR}/${name}.o -o ${BUILD_DIR}/${name}.elf
         COMMAND objcopy -O binary ${BUILD_DIR}/${name}.elf ${USER_BIN_DIR}/${name}
         DEPENDS ${CMAKE_SOURCE_DIR}/user/bin/${name}.c ${USER_COMMON_OBJS} ${CMAKE_SOURCE_DIR}/user/lib/user.ld
         COMMENT "Building user program ${name}"
+        DEPFILE "${BUILD_DIR}/${name}.d"
         VERBATIM
     )
     list(APPEND USER_PROGRAMS ${USER_BIN_DIR}/${name})

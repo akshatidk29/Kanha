@@ -128,8 +128,6 @@ static int ataProbe(uint8_t drive) {
         devices[drive].model[i] = '\0';
     }
 
-    uint32_t sizeMb = (devices[drive].sectorCount * ATA_SECTOR_SIZE) / (1024 * 1024);
-    // kprintf("ATA: %s drive detected: %s (%d MB, %d sectors)\n", (drive == 0) ? "Master" : "Slave", devices[drive].model, sizeMb, devices[drive].sectorCount);
 
     return 0;
 }

@@ -69,7 +69,7 @@ void pmmInitialize(void* bootInfo){
 
     struct BootInfo* bi = (struct BootInfo*) bootInfo;
     
-    for(int i = 0; i < BITMAP_SIZE; i++){
+    for(size_t i = 0; i < BITMAP_SIZE; i++){
         usable_bitMap[i] = 0;
         used_bitMap[i] = 0xFF;
     }
