@@ -5,16 +5,49 @@
 #define DEMO_PAGES 16u
 #define PAGE_SIZE 4096u
 
+static int compareFork(void) {
+    volatile uint8_t *region = anonReserve(4);
+    if (!region)
+        return 1;
+    region[0] = 11;
+    region[2 * PAGE_SIZE] = 22;
+    uint32_t before = anonResident();
+    int child = fork();
+    if (child < 0)
+        return 1;
+    if (child == 0) {
+        uint32_t inherited = anonResident();
+        if (inherited != before || region[0] != 11 || region[2 * PAGE_SIZE] != 22 ||
+            region[PAGE_SIZE] != 0)
+            return 1;
+        region[0] = 99;
+        printf("vm-demo: child resident %u -> %u, page 0 = %u\n",
+               inherited, anonResident(), (unsigned)region[0]);
+        return 0;
+    }
+
+    int status;
+    if (waitpid(child, &status, 0) != child || status != 0 ||
+        anonResident() != before || region[0] != 11)
+        return 1;
+    printf("vm-demo: parent resident %u, page 0 = %u\n", before, (unsigned)region[0]);
+    anonRelease();
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) {
-        puts("Usage: vm-demo sparse|full|outside");
+        puts("Usage: vm-demo sparse|full|outside|inherit");
         return 1;
     }
+
+    if (strcmp(argv[1], "inherit") == 0)
+        return compareFork();
 
     int full = strcmp(argv[1], "full") == 0;
     int outside = strcmp(argv[1], "outside") == 0;
     if (!full && !outside && strcmp(argv[1], "sparse") != 0) {
-        puts("Usage: vm-demo sparse|full|outside");
+        puts("Usage: vm-demo sparse|full|outside|inherit");
         return 1;
     }
 
